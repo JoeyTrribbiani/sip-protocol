@@ -48,6 +48,10 @@ SM2 曲线运算为本库自研纯 Python（与 gmssl 独立实现交叉验证�
 
 ## 安装
 
+> **dsh 用户**：本仓同时发布为 npm 插件包 [`dsh-sip-protocol`](https://www.npmjs.com/package/dsh-sip-protocol)
+> （`npm install dsh-sip-protocol` 或 `npx -y @deepseek-ai/dsh plugin --profile <profile> add dsh-sip-protocol`），
+> 接入细节见下文「dsh 接入」节。
+
 ```bash
 # 使用 uv（推荐，仓库根执行；CI 同款 uv sync --frozen）
 uv venv --python 3.11 .venv
