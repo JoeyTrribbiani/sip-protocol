@@ -1,14 +1,14 @@
 # AGENTS.md
 
-> SIP 加密库项目结构与模块职责速览（v2.6.0 双套件：EN 国际 / ZH 国密）
+> SIP 加密库项目结构与模块职责速览（v2.7.0 三套件：EN 国际 / ZH 国密 / EN-PQ 混合后量子）
 
 ## 目录结构
 
 ```
 sip-protocol/                     # 根级单包布局（2026-09-11 扁平化，对齐 rf 家族分发库标准）
 ├── src/sip_protocol/
-│   ├── __init__.py                # 包入口，__version__ = 2.6.0
-│   ├── __main__.py                # MCP 入口（python -m sip_protocol，--suite EN|ZH 可选）
+│   ├── __init__.py                # 包入口，__version__ = 2.7.0
+│   ├── __main__.py                # MCP 入口（python -m sip_protocol，--suite EN|ZH|EN-PQ 可选）
 │   ├── exceptions.py              # 全局异常体系（分层异常 + 错误注册表）
 │   ├── crypto/                    # 加密原语层（EN: X25519/ChaCha/HKDF-SHA256 + ZH: SM2/SM3/SM4-GCM）
 │   ├── protocol/                  # 协议层（握手/消息/Rekey，套件协商贯通）
@@ -16,12 +16,12 @@ sip-protocol/                     # 根级单包布局（2026-09-11 扁平化，
 │   ├── transport/                 # 加密通道与 MCP Server（suite 构造参数）
 │   ├── filetransfer/              # 加密文件工件（应用层，.sipft，套件带外约定）
 │   └── tools/                     # CLI 工具（应用层：sm2cvt SM2 密文互转/C3 校验/标准解密 + gmcvt SM3/HMAC-SM3/HKDF-SM3 互通计算，不涉线协议）
-├── tests/                         # pytest 测试（541 用例：283 EN 回归 + 88 国密套件 + 81 SM2 密文工具 + 51 sm2cvt CLI + 38 gmcvt CLI；含 interop 双套件/规范索引校验）
+├── tests/                         # pytest 测试（565 用例：541 既有 + 24 EN-PQ 混合后量子套件；含 interop/规范索引校验）
 │   └── vectors/                   # 互操作测试向量（EN + ZH 两份，主库导出，参考实现消费）
 ├── scripts/interop/               # 独立参考实现（仅依 SPEC，零 import 主库；EN+ZH 双套件）+ 向量生成
 ├── lib/index.mjs + package.json   # dsh 壳插件（dsh-sip-protocol，根级并存）
 ├── docs/
-│   ├── SPEC.md                    # SIP-1.0 线格式权威规范（v1.1：双套件 + 交叉索引 + 偏差登记 D1-D10）
+│   ├── SPEC.md                    # SIP-1.0 线格式权威规范（v1.2：三套件 + 交叉索引 + 偏差登记 D1-D11）
 │   ├── adr/001-sm-crypto-lib.md   # 国密原语选型决策记录（ADR-001）
 │   ├── architecture.md / e2ee-protocol.md（历史设计稿，被 SPEC 取代）/ 3 个设计稿
 ├── pyproject.toml + uv.lock       # 打包与依赖锁定（根级；cryptography>=42，gmssl 仅 dev 组）
@@ -120,7 +120,7 @@ transport/ ──→ protocol/ ──→ crypto/
 - **MCP 四工具行为冻结** — sip_handshake/sip_encrypt/sip_decrypt/sip_rekey 不得变更响应结构（黄金基线管控）
 - **规范优先（SPEC-first）** — wire 格式/密钥调度/错误语义变更必须先改 docs/SPEC.md 并同步
   §14 交叉索引（tests/test_spec_index.py 机器校验）与互操作向量（scripts/interop/generate_vectors.py，
-  EN 与 --suite zh 两份）；规范↔代码偏差登记在 SPEC §13（D1-D10），如实记述不擅改
+  EN 与 --suite zh 两份）；规范↔代码偏差登记在 SPEC §13（D1-D11），如实记述不擅改
 - **双套件（v2.2）** — EN（缺省，行为逐位不变）/ ZH（国密 SM2/SM3/SM4-GCM，ADR-001）；
   协商为单选无降级（SuiteNegotiationError SIP-PROTO-005，缺 suite 字段=EN 向后兼容）；
   EN 的 wire/序列化不得携带 suite 字段（tests/test_sm_suite.py::TestENWireUnchanged 红线盯着）

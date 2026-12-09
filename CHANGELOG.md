@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-09
+
+### 新增
+
+- **EN-PQ 混合后量子密码套件（SPEC v1.2 §4.8）**：三重 DH 每步并行
+  X25519 + ML-KEM-768（FIPS 203，NIST 安全等级 3），dual-PRF 组合器
+  （Bindel et al. PQCrypto 2019 标准模型形态，双 HKDF-SHA256 实例 +
+  域分离盐）聚合每步共享秘密；Auth 携带 `transcript_mac` 绑定
+  KEM 公钥/密文/X25519 公钥哈希（密文替换在此失败，弥补 ML-KEM 隐式
+  拒绝不抛错的认证盲区）。Hello 增 `kem_pubkeys`（3×1184B）、Auth 增
+  `kem_ciphertexts`（3×1088B）——wire 增量 6816B+32B，仅 EN-PQ 会话携带。
+  其余原语同 EN（ChaCha20-Poly1305/HKDF-SHA256/HMAC-SHA256）。
+  CLI/MCP `--suite EN-PQ` 可用。实测 PQ 增量 < 2ms（Argon2 主导总耗时，
+  ML-KEM encap 85μs/decap 122μs）。
+- **`crypto/suite.py` 显式密钥布局表 `KEY_LAYOUT`**：取代散落各处的
+  `!= SUITE_EN` 位置派生（EN/EN-PQ 96B 3×32、ZH 80B 16+32+32），
+  rekey 派生改表驱动；`AEAD_KEY_LENGTH` 补 EN-PQ 32B 条目。
+
+### 修复（对抗式审查发现）
+
+- **EN-PQ rekey 布局错配**：`_derive_new_keys` 的 `!= SUITE_EN` 分支使
+  EN-PQ 落入 ZH 16B 布局，rekey 后 ChaCha20-Poly1305 抛
+  "key must be 32 bytes" 导致会话永久死亡。改 KEY_LAYOUT 表驱动修复，
+  新增握手→rekey→消息往返全链路测试锚定。
+- **responder 侧 `kem_pubkeys` 无结构校验**：缺失/短列表/坏 hex 落裸
+  KeyError/IndexError。改前置校验（任何密码学计算之前）抛
+  `SuiteNegotiationError` 干净拒绝，与 §4.5 防降级哲学一致。
+
+### SPEC-first 判定
+
+- 本变更为 SIP-1.0 wire 格式演进（新可选字段、新套件），`docs/SPEC.md`
+  升 v1.2：§1 术语表、§2 栈图、§3 三列套件表、§4.2/§4.5 消息格式与协商、
+  新增 §4.8（4.8.1 组合器/4.8.2 transcript 绑定/4.8.3 性能实测）、
+  §7.4 EN-PQ rekey 布局、§13 新增偏差 D11（组合器无生产参考，如实
+  记述）、§14 交叉索引 +8 行（机器校验通过）。README 算法清单三套件。
+- 依赖下限：ML-KEM 需 `cryptography>=43`（OpenSSL 3.5+）；ZH 套件
+  仍 42+。
+
+### 测试
+
+- 541 → **565 passed**（+24：EN-PQ 原语 3、组合器 4、握手 5、回归红线 3、
+  rekey 集成 1、responder 校验+CLI 4+2（initiator 对称校验/重复公钥拒绝）、
+  性能 1；test_sm_crypto 密钥长度断言随布局表更新）。两轮对抗式独立
+  审查（subagent，无实现者上下文）：Round 1 发现 3 个集成缺陷（rekey
+  布局错配/CLI choices/responder 输入校验）全部修复并执行级复验；
+  Round 2 通过（passed=true，无安全/逻辑问题），残余 4 条建议中
+  initiator 对称校验与公钥互异已随修复落地、spec 措辞已如实化。
+  审查跑通 8 类 MITM/降级探测全部 fail-closed：KEM 密文替换、
+  transcript_mac 剥离/篡改、suite 剥离、跨套件 Hello、Auth 套件篡改、
+  KEM 公钥替换均被拒；EN 逐字节 wire 不变；ZH rekey 无回归（KEY_LAYOUT
+  重构对 EN/ZH 为纯等价改写，审查用 HEAD 公式对照验证）。
+- 门禁：Pylint 10.00/10、mypy 0 errors、Black clean（基线内）。
+
 ## [2.6.0] - 2026-10-16
 
 ### 新增

@@ -14,12 +14,33 @@ from .sm3 import SM3Hash
 
 SUITE_EN = "EN"
 SUITE_ZH = "ZH"
-SUPPORTED_SUITES = (SUITE_EN, SUITE_ZH)
+# EN-PQ：混合后量子套件（SPEC v1.2 §4.6）——X25519 + ML-KEM-768（FIPS 203）三步并行，
+# dual-PRF 组合（Bindel et al. PQCrypto 2019 形态），AEAD/KDF/认证与 EN 一致。
+SUITE_EN_PQ = "EN-PQ"
+SUPPORTED_SUITES = (SUITE_EN, SUITE_ZH, SUITE_EN_PQ)
 
-# 各套件 DH 公钥的 Raw 线格式字节长度（X25519 32B / SM2 非压缩点 65B）
-PUBLIC_KEY_LENGTH = {SUITE_EN: 32, SUITE_ZH: 65}
-# 各套件 AEAD 密钥字节长度（ChaCha20 32B / SM4-128 16B）
-AEAD_KEY_LENGTH = {SUITE_EN: 32, SUITE_ZH: 16}
+# 各套件 DH 公钥的 Raw 线格式字节长度（X25519 32B / SM2 非压缩点 65B）。
+# EN-PQ 的 X25519 部分与 EN 相同（32B）；ML-KEM 公钥另走 kem_pubkeys 字段（每步 1184B）。
+PUBLIC_KEY_LENGTH = {SUITE_EN: 32, SUITE_ZH: 65, SUITE_EN_PQ: 32}
+# 各套件 AEAD 密钥字节长度（ChaCha20 32B / SM4-128 16B / EN-PQ 同 EN 32B）
+AEAD_KEY_LENGTH = {SUITE_EN: 32, SUITE_ZH: 16, SUITE_EN_PQ: 32}
+
+# 会话密钥三元组布局（rekey/派生通用：偏移切分表）
+# EN / EN-PQ：3 × 32B（32+32+32=96）；ZH：SM4-128 16B + 2 × HMAC-SM3 32B（16+32+32=80）
+KEY_LAYOUT = {
+    SUITE_EN: (96, 32, 32, 32),
+    SUITE_EN_PQ: (96, 32, 32, 32),
+    SUITE_ZH: (80, 16, 32, 32),
+}
+
+
+def key_lengths(suite: str):
+    """返回 (总输出长, encryption_key 长, auth_key 长, replay_key 长)
+
+    显式布局表取代散落各处的 `!= SUITE_EN` 位置派生——新增套件只改这里。
+    """
+    validate_suite(suite)
+    return KEY_LAYOUT[suite]
 
 
 def validate_suite(suite: str) -> str:
@@ -30,7 +51,7 @@ def validate_suite(suite: str) -> str:
 
 
 def digestmod(suite: str):
-    """返回套件对应的 HMAC 摘要构造器：EN → hashlib.sha256，ZH → SM3Hash"""
+    """返回套件对应的 HMAC 摘要构造器：EN/EN-PQ → hashlib.sha256，ZH → SM3Hash"""
     validate_suite(suite)
     if suite == SUITE_ZH:
         return SM3Hash

@@ -22,7 +22,7 @@ from typing import Any, Dict, Optional
 
 from ..protocol.rekey import RekeyManager
 from .encrypted_channel import EncryptedChannel, ChannelConfig
-from ..crypto.suite import SUITE_EN, SUITE_ZH, validate_suite
+from ..crypto.suite import SUITE_EN, SUITE_EN_PQ, SUITE_ZH, validate_suite
 from .message import AgentMessage
 
 # ──────────────── JSON-RPC 2.0 ────────────────
@@ -712,9 +712,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--suite",
-        choices=[SUITE_EN, SUITE_ZH],
+        choices=[SUITE_EN, SUITE_ZH, SUITE_EN_PQ],
         default=SUITE_EN,
-        help="密码套件（EN=国际默认；ZH=国密 SM2/SM3/SM4，对端须同为 ZH）",
+        help="密码套件（EN=国际默认；ZH=国密 SM2/SM3/SM4，对端须同为 ZH；EN-PQ=混合后量子 X25519+ML-KEM-768，对端须同为 EN-PQ）",
     )
     args = parser.parse_args()
 

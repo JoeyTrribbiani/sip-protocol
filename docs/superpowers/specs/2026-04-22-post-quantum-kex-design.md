@@ -1,9 +1,9 @@
 # 抗量子密钥交换设计文档
 
-> 版本: v1.0
-> 日期: 2026-04-22
-> 状态: 概念设计（暂不实现）
-> 关联: L6 (sip-protocol-report.md Section 8.5.3 L6)
+> 版本: v2.0
+> 日期: 2026-12-09（v1.0: 2026-04-22）
+> 状态: **已实现**（EN-PQ 套件，SPEC v1.2 §4.8，对抗式审查通过后发布）
+> 关联: L6 (sip-protocol-report.md Section 8.5.3 L6)；实现见 `crypto/mlkem.py` + `crypto/hybrid_kem.py`
 
 ## 1. 问题陈述
 
@@ -63,15 +63,28 @@ Phase 3 (生产):
 
 | 前置 | 状态 |
 |------|------|
-| Python Kyber 库评估 | ❌ |
-| 有抗量子合规需求 | ❌ |
+| Python Kyber 库评估 | ✅ 已定：`cryptography>=43`（OpenSSL 3.5+ 内建 ML-KEM-768，FIPS 203；实测 encap 85μs/decap 122μs）——比 v1.0 设想的 liboqs-python 更简（零新依赖） |
+| 有抗量子合规需求 | ✅ 2026-12 落地（EN-PQ 套件） |
 | NIST后量子标准最终化 | ✅ (FIPS 203/204/205) |
 
-## 7. 模块位置（预留）
+## 7. 模块位置（v2.0 实际落地）
 
 ```
-python/src/sip_protocol/
+src/sip_protocol/
 ├── crypto/
-│   ├── kyber.py          # CRYSTALS-Kyber KEM（待实现）
-│   └── hybrid_kem.py     # X25519 + Kyber 混合KEM（待实现）
+│   ├── mlkem.py          # ✅ ML-KEM-768 KEM（cryptography 封装，FIPS 203 尺寸校验）
+│   ├── hybrid_kem.py     # ✅ dual-PRF 组合器 + 三步聚合 + transcript 哈希
+│   └── suite.py          # ✅ SUITE_EN_PQ 常量 + KEY_LAYOUT 显式布局表
+└── protocol/
+    └── handshake.py      # ✅ 三重混合 DH 分支 + transcript_mac 校验
 ```
+
+与 v1.0 设想的差异（如实记述）：Kyber → ML-KEM-768（NIST 标准化后更名+定稿参数）；
+组合器从朴素 `HKDF(ss1‖ss2)` 升级为 dual-PRF（标准模型 IND-CCA 证明形态，SPEC §4.8.1/D11）；
+每步独立 KEM 密钥对（v1.0 画的是单密钥对）。
+
+## 8. 落地验证（2026-12-09）
+
+- 562 测试全过（+21 EN-PQ 专项：原语/组合器域分离/握手/回归红线/rekey 全链路/输入校验/性能）
+- 对抗式独立审查：6 类 MITM/降级探测全部 fail-closed；审查发现的 3 个集成缺陷（rekey 布局错配/CLI choices/输入校验）已修复并有回归锚点
+- EN 逐字节 wire 不变（向后兼容红线）

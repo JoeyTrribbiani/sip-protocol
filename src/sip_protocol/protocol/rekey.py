@@ -18,7 +18,7 @@ from ..crypto.dh import (
     serialize_public_key,
 )
 from ..crypto.hkdf import hkdf
-from ..crypto.suite import SUITE_EN, digestmod, validate_suite
+from ..crypto.suite import SUITE_EN, digestmod, key_lengths, validate_suite
 
 
 def _secure_wipe(data: bytearray) -> None:
@@ -375,19 +375,16 @@ class RekeyManager:
         # 使用HKDF派生新密钥
         salt = b"SIPRekey"
         info = b"SIP-rekey"
-        output_length = 80 if self.suite != SUITE_EN else 96
+        # 显式布局表（suite.py KEY_LAYOUT）——EN/EN-PQ 96B 3×32、ZH 80B 16+32+32
+        total_len, ek_len, ak_len, rk_len = key_lengths(self.suite)
+        output_length = total_len
 
         derived_keys = hkdf(combined, salt, info, output_length, self.suite)
 
-        # 分割密钥（ZH：SM4-128 加密密钥 + 两把 HMAC-SM3 密钥；EN：3×32）
-        if self.suite != SUITE_EN:
-            encryption_key = derived_keys[0:16]
-            auth_key = derived_keys[16:48]
-            replay_key = derived_keys[48:80]
-        else:
-            encryption_key = derived_keys[0:32]
-            auth_key = derived_keys[32:64]
-            replay_key = derived_keys[64:96]
+        # 分割密钥（按布局表偏移）
+        encryption_key = derived_keys[0:ek_len]
+        auth_key = derived_keys[ek_len : ek_len + ak_len]
+        replay_key = derived_keys[ek_len + ak_len : ek_len + ak_len + rk_len]
 
         return {
             "encryption_key": encryption_key,

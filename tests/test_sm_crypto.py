@@ -30,6 +30,7 @@ from sip_protocol.crypto.sm4_gcm import decrypt_sm4_gcm, encrypt_sm4_gcm
 from sip_protocol.crypto.suite import (
     AEAD_KEY_LENGTH,
     SUITE_EN,
+    SUITE_EN_PQ,
     SUITE_ZH,
     digestmod,
     validate_suite,
@@ -140,8 +141,10 @@ class TestSM2:
         priv, pub = generate_keypair(SUITE_ZH)
         d_hex = serialize_private_key(priv).hex()
         gm = gmssl_sm2.CryptSM2(private_key=d_hex, public_key="")
-        g_hex = ("32c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7"
-                 "bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a0")
+        g_hex = (
+            "32c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7"
+            "bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a0"
+        )
         assert gm._kg(int(d_hex, 16), g_hex) == serialize_public_key(pub).hex()[2:]
 
     def test_ecdh_matches_gmssl(self):
@@ -209,13 +212,16 @@ class TestSuiteDispatch:
         assert hkdf(ikm, salt, info, 96, SUITE_EN) == ref.hkdf_sha256(ikm, salt, info, 96)
 
     def test_triple_dh_key_lengths(self):
-        keys_en = derive_keys_triple_dh(b"a" * 32, b"b" * 32, b"c" * 32, b"k" * 32, b"n" * 16, b"m" * 16)
+        keys_en = derive_keys_triple_dh(
+            b"a" * 32, b"b" * 32, b"c" * 32, b"k" * 32, b"n" * 16, b"m" * 16
+        )
         assert tuple(len(k) for k in keys_en) == (32, 32, 32)
         keys_zh = derive_keys_triple_dh(
             b"a" * 32, b"b" * 32, b"c" * 32, b"k" * 32, b"n" * 16, b"m" * 16, SUITE_ZH
         )
         assert tuple(len(k) for k in keys_zh) == (16, 32, 32)
-        assert AEAD_KEY_LENGTH == {SUITE_EN: 32, SUITE_ZH: 16}
+        # v1.2 起 EN-PQ 加入表（同 EN 布局 32B）；ZH 布局不变
+        assert AEAD_KEY_LENGTH == {SUITE_EN: 32, SUITE_ZH: 16, SUITE_EN_PQ: 32}
 
     def test_suites_produce_distinct_keys(self):
         """同输入不同套件 → 密钥必不相同（SM3 ≠ SHA256）"""

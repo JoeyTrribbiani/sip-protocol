@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| 规范版本 | SPEC v1.1（v1.0 + 国密套件 ZH：SM2/SM3/SM4-GCM，向后兼容） |
+| 规范版本 | SPEC v1.2（v1.1 + 国密套件 ZH + 混合后量子套件 EN-PQ：X25519+ML-KEM-768，均向后兼容） |
 | 线协议版本 | SIP-1.0 / SIP-TRANSPORT-1.0 / SIPFT1.0（套件演进不改线协议版本，见 §11.3） |
 | 状态 | Experimental / Living（随实现演进，代码为唯一事实源） |
 | 参考实现 | `src/sip_protocol/`（本仓库） |
@@ -48,7 +48,7 @@
 | 术语 | 定义 |
 |------|------|
 | **SIP** | Secure Inter-agent Protocol，本协议。与 RFC 3261 无关（见文首声明） |
-| **密码套件（suite）** | 握手时协商的原语组合：`EN`（国际，缺省：X25519/ChaCha20-Poly1305/HKDF-SHA256/HMAC-SHA256）或 `ZH`（国密：SM2/SM4-GCM/HKDF-SM3/HMAC-SM3），见 §3/§4.2 |
+| **密码套件（suite）** | 握手时协商的原语组合：`EN`（国际，缺省：X25519/ChaCha20-Poly1305/HKDF-SHA256/HMAC-SHA256）、`ZH`（国密：SM2/SM4-GCM/HKDF-SM3/HMAC-SM3）或 `EN-PQ`（混合后量子：三重 DH 每步并行 X25519 + ML-KEM-768，其余原语同 EN），见 §3/§4.2 |
 | **Agent** | 协议端点。每个 Agent 拥有唯一的 `agent_id`（UTF-8 字符串，格式由宿主定义，如 `agent:hermes::session:abc`） |
 | **initiator** | 握手发起方。生成 Hello，最终执行 Complete |
 | **responder** | 握手响应方。接收 Hello，回 Auth |
@@ -84,6 +84,8 @@ responder:  (I_r, I_r_pub)                (E_r, E_r_pub)                N_r
 │             HKDF-SHA256 · Argon2id · HMAC-SHA256  │
 │ 原语层（ZH）：SM2 · SM4-GCM · HKDF-SM3 · HMAC-SM3  │
 │             （Argon2id 套件无关，§3）（§3）          │
+│ 原语层（EN-PQ）：X25519 + ML-KEM-768（FIPS 203）    │
+│             dual-PRF 组合 · 其余同 EN（§4.8）       │
 └────────────────────────────────────────────────┘
 ```
 
@@ -163,17 +165,17 @@ stateDiagram-v2
 ## 3. 密码学原语与参数
 
 v1.1 起本协议支持两套**密码套件**，握手时经 Hello 的可选 `suite` 字段协商（§4.2）：
-`EN`（缺省，v1.0 既有行为）与 `ZH`（国密 SM 系列）。同一会话全程单一套件，
-跨套件消息一律认证失败（§4.5）。
+`EN`（缺省，v1.0 既有行为）与 `ZH`（国密 SM 系列）。v1.2 新增第三套 `EN-PQ`
+（混合后量子，§4.8）。同一会话全程单一套件，跨套件消息一律认证失败（§4.5）。
 
-| 用途 | EN（国际，缺省） | ZH（国密） | 模块 |
-|------|------------------|-----------|------|
-| 密钥交换 | X25519（RFC 7748），公钥 32B Raw | SM2 原始 ECDH（GM/T 0003.5 推荐曲线 sm2p256v1），公钥 65B 非压缩 `0x04‖X‖Y`；共享秘密 = [d]P 的 x 坐标 32B（见偏差 D9） | `crypto/dh.py` + `crypto/sm2.py` |
-| AEAD | ChaCha20-Poly1305（RFC 8439），256 位密钥 | **SM4-GCM**（RFC 8998 事实标准化形态，见偏差 D10），**128 位密钥**；nonce/tag 尺寸与 EN 同构（96 位 nonce / 128 位 tag） | `crypto/xchacha20_poly1305.py`（分派）+ `crypto/sm4_gcm.py` |
-| 密钥派生 | HKDF-SHA256（RFC 5869） | HKDF-SM3（同 RFC 5869 构造，SM3 作 PRF，RFC 8998 同构） | `crypto/hkdf.py` |
-| PSK 哈希 | Argon2id（RFC 9106），**套件无关**（ADR-001：商密体系无内存困难 KDF 等价物，PSK 路径红线不动） | 同左 | `crypto/argon2.py` |
-| 认证标签 | HMAC-SHA256 | HMAC-SM3（RFC 2104 构造） | `crypto/sm3.py` + `crypto/suite.py` |
-| 杂凑（SM3） | — | GM/T 0004-2012，256 位摘要 / 512 位分组 | `crypto/sm3.py` |
+| 用途 | EN（国际，缺省） | ZH（国密） | EN-PQ（混合后量子，v1.2） | 模块 |
+|------|------------------|-----------|--------------------------|------|
+| 密钥交换 | X25519（RFC 7748），公钥 32B Raw | SM2 原始 ECDH（GM/T 0003.5 推荐曲线 sm2p256v1），公钥 65B 非压缩 `0x04‖X‖Y`；共享秘密 = [d]P 的 x 坐标 32B（见偏差 D9） | 三重 DH 每步并行 X25519（32B）+ ML-KEM-768（FIPS 203，公钥 1184B / 密文 1088B），dual-PRF 组合每步共享秘密（§4.8） | `crypto/dh.py` + `crypto/sm2.py` + `crypto/mlkem.py` + `crypto/hybrid_kem.py` |
+| AEAD | ChaCha20-Poly1305（RFC 8439），256 位密钥 | **SM4-GCM**（RFC 8998 事实标准化形态，见偏差 D10），**128 位密钥**；nonce/tag 尺寸与 EN 同构（96 位 nonce / 128 位 tag） | 同 EN（ChaCha20-Poly1305） | `crypto/xchacha20_poly1305.py`（分派）+ `crypto/sm4_gcm.py` |
+| 密钥派生 | HKDF-SHA256（RFC 5869） | HKDF-SM3（同 RFC 5869 构造，SM3 作 PRF，RFC 8998 同构） | 同 EN（HKDF-SHA256） | `crypto/hkdf.py` |
+| PSK 哈希 | Argon2id（RFC 9106），**套件无关**（ADR-001：商密体系无内存困难 KDF 等价物，PSK 路径红线不动） | 同左 | 同左 | `crypto/argon2.py` |
+| 认证标签 | HMAC-SHA256 | HMAC-SM3（RFC 2104 构造） | 同 EN（HMAC-SHA256） | `crypto/sm3.py` + `crypto/suite.py` |
+| 杂凑（SM3） | — | GM/T 0004-2012，256 位摘要 / 512 位分组 | — | `crypto/sm3.py` |
 
 实现来源（ADR-001）：SM3/SM4-GCM 走 `cryptography`（OpenSSL 3 C 实现，
 依赖下限 42.0.0）；SM2 曲线运算为本库自研纯 Python（仿射 double-and-add，
@@ -237,7 +239,8 @@ initiator                                                responder
 | `identity_pub` | str | **hex** | I_i_pub。EN：64 字符（32 字节）；ZH：130 字符（65 字节非压缩点） |
 | `ephemeral_pub` | str | **hex** | E_i_pub，编码同上 |
 | `nonce` | str | **hex**（32 字符） | N_i，16 字节随机 |
-| `suite` | str | — | **可选**（v1.1，仅 ZH 携带 `"ZH"`）。**缺省 = EN**（旧 peer 无此字段）；非法值拒绝（§4.5）。EN 套件 MUST NOT 携带此字段（wire 逐字节不变，§11.3） |
+| `suite` | str | — | **可选**（v1.1，仅 ZH 携带 `"ZH"`；v1.2 起 EN-PQ 携带 `"EN-PQ"`）。**缺省 = EN**（旧 peer 无此字段）；非法值拒绝（§4.5）。EN 套件 MUST NOT 携带此字段（wire 逐字节不变，§11.3） |
+| `kem_pubkeys` | str[] | hex × 3 | **仅 EN-PQ**（v1.2）。三步独立 ML-KEM-768 公钥（每把 2368 字符 = 1184 字节，FIPS 203）；三把互不相同；其他套件 MUST NOT 携带 |
 
 **Auth**（responder → initiator，信封 `action=handshake_complete`）：
 
@@ -251,7 +254,9 @@ initiator                                                responder
 | `auth_data.ephemeral_pub` | str | hex | E_r_pub |
 | `auth_data.nonce` | str | hex | N_r，16 字节 |
 | `signature` | str | base64 | HMAC(auth_key, T_auth)，32 字节，见 §4.4；EN → HMAC-SHA256，ZH → HMAC-SM3 |
-| `suite` | str | — | **可选**（v1.1，仅 ZH 回显 `"ZH"`，initiator 侧校验点）；缺省 = EN |
+| `suite` | str | — | **可选**（v1.1，仅 ZH 回显 `"ZH"`；v1.2 起 EN-PQ 回显 `"EN-PQ"`，initiator 侧校验点）；缺省 = EN |
+| `kem_ciphertexts` | str[] | hex × 3 | **仅 EN-PQ**（v1.2）。responder 对 Hello 三步公钥逐一封装产生的密文（每份 2176 字符 = 1088 字节）；initiator 用对应私钥解封装得 PQ 共享秘密 |
+| `transcript_mac` | str | hex（64 字符） | **仅 EN-PQ**（v1.2）。HMAC-SHA256(auth_key, SHA256(pk_1‖ct_1‖pk_2‖ct_2‖pk_3‖ct_3‖I_i_pub‖E_i_pub‖I_r_pub‖E_r_pub))——KEM 域 transcript 绑定，密文/公钥被替换在此失败（§4.8） |
 
 **Complete**（initiator → responder，可选回执）：
 
@@ -299,10 +304,10 @@ signature = HMAC-SHA256(auth_key, T_auth)
 
 ### 4.5 时间戳、套件协商与错误路径
 
-**套件协商（v1.1）**：responder 收 Hello 后，按 `offered = hello.get("suite", "EN")`
+**套件协商（v1.1；v1.2 起 EN-PQ 同规则）**：responder 收 Hello 后，按 `offered = hello.get("suite", "EN")`
 与本地配置比对——**单选语义，无降级回退**（与 §11.2 版本拒绝的防降级哲学一致）：
 
-- `offered` 非 `EN`/`ZH` → 拒绝（`SuiteNegotiationError`，"未知的密码套件"）；
+- `offered` 非 `EN`/`ZH`/`EN-PQ` → 拒绝（`SuiteNegotiationError`，"未知的密码套件"）；
 - `offered != 本地配置` → 拒绝（同异常，消息明示双方要求）；
 - 公钥字节长度与套件不符（如 suite 字段被剥离的 ZH Hello 打到 EN 端）→ 拒绝
   （同异常，"公钥长度与套件不符"——剥离降级在密码学计算之前暴露）；
@@ -346,6 +351,91 @@ MAY 发送；接收方 MAY 验证（key = 双方 auth_key，覆盖 `json.dumps({
   不存在"静默降到 EN/ZH 继续通信"的路径。
 - PSK 哈希使用固定盐（§13 偏差 D2）：防御目标是**在线穷举**（每次握手需完整 Argon2id +
   DH + HKDF），不依赖盐随机性；但同 PSK 的握手在盐维度无区分度，见 §12。
+
+### 4.8 EN-PQ 混合后量子握手（v1.2）
+
+EN-PQ 在三重 DH 的**每一步**并行执行经典与后量子密钥交换，其余流程
+（消息时序、HMAC 认证、密钥调度结构）与 EN 完全同构：
+
+**每步并行结构（论文 §4.2 Triple Hybrid DH）**：
+
+```
+第 i 步（i = 1, 2, 3）:
+  经典份: ss_c_i = X25519(priv_i, pub_peer_i)          # 与 EN 套件同款 DH
+  PQ 份:  ct_i = ML-KEM-768.Encaps(pk_i) → ss_q_i      # responder 封装
+          ss_q_i = ML-KEM-768.Decaps(ct_i, sk_i)       # initiator 解封装
+  组合:   ss_i = dualPRF(ss_c_i, ss_q_i, step=i)       # §4.8.1
+最终:    IKM 派生输入 ss_1‖ss_2‖ss_3 替代纯 DH 的 K1‖K2‖K3
+```
+
+- 发起方生成三把**独立** ML-KEM-768 密钥对，公钥随 Hello 携带
+  （`kem_pubkeys`，3 × 1184B）；每步独立密钥对防单密钥误用跨步关联。
+- 响应方对三把公钥逐一封装，密文随 Auth 返回（`kem_ciphertexts`，3 × 1088B），
+  PQ 共享秘密在本地进入组合器。
+- ML-KEM 走 FIPS 203 隐式拒绝语义：篡改密文解出伪随机共享秘密（不抛错），
+  由下游 transcript_mac / HMAC 验证兜底。
+- 不可信消息的 KEM 字段做**结构前置校验**（字段存在/列表形状/数量=3/
+  hex 可解析/长度匹配 FIPS 203 尺寸），非法即抛 `SuiteNegotiationError`
+  干净拒绝（不落裸 KeyError/IndexError）。注意：校验点在解析既有
+  DH 公钥与 Argon2 之后、KEM 封装/解封装与密钥派生之前——"任何密码学
+  计算之前"仅对 KEM 域成立，如实记述。
+- `kem_pubkeys` 三把公钥互异（接收侧 MUST 校验；重复即拒绝——防单密钥
+  跨步复用关联）。
+
+**Wire 增量**（仅 EN-PQ 携带，其他套件字段不出现）：
+
+| 字段 | 位置 | 尺寸 |
+|---|---|---|
+| `kem_pubkeys` | Hello | 3 × 1184B（hex 2368 字符/把） |
+| `kem_ciphertexts` | Auth | 3 × 1088B（hex 2176 字符/份） |
+| `transcript_mac` | Auth | 32B HMAC-SHA256（hex 64 字符） |
+| 合计握手增量 | — | 6816B（KEM 材料）+ 32B（MAC） |
+
+#### 4.8.1 dual-PRF 组合器
+
+每步共享秘密组合采用 dual-PRF 构造
+（Bindel, Brendel, Fischlin, Goncalves, Stebila — PQCrypto 2019，
+首个标准模型 IND-CCA 安全的混合 KEM 组合器形态）：
+
+```
+ss_i = PRF_1(ss_c_i, label_i) XOR PRF_2(ss_q_i, label_i)
+```
+
+两个 PRF 均以 HKDF-SHA256 实例化，固定盐不同（`SIP-dualPRF-classical` /
+`SIP-dualPRF-postquantum`），step 标签 1/2/3 域分离。
+安全直觉：PRF_1 或 PRF_2 **至少一个**保持 PRF 安全（对应 X25519 或 ML-KEM-768
+未被攻破）时，输出与随机不可区分——Shor 破椭圆曲线后 ML-KEM 份仍在，
+格被破后 X25519 份仍在。
+
+> **如实记述（偏差 D11）**：dual-PRF 无生产参考实现（SoK 定位 Research），
+> 本实现从研究文献自写，域分离/输入分离由测试盯着
+> （`test_dual_prf_*` / `test_hybrid_step_secret_binds_both`）；
+> 后续可选工程降级 = 迁移到有生产参考的组合器。
+
+#### 4.8.2 transcript 绑定与密钥确认
+
+Auth 携带 `transcript_mac = HMAC-SHA256(auth_key, T_pq)`，其中：
+
+```
+T_pq = SHA256(pk_1‖ct_1‖pk_2‖ct_2‖pk_3‖ct_3‖I_i_pub‖E_i_pub‖I_r_pub‖E_r_pub)
+```
+
+initiator 收 Auth 后重算并 `compare_digest` 校验——密文替换、公钥替换、
+KEM 域中间人篡改在此失败（ML-KEM 隐式拒绝不抛错，此 MAC 是 KEM 域的
+显式认证锚点）。失败抛 `ValueError("EN-PQ transcript 绑定 MAC 验证失败...")`。
+
+#### 4.8.3 性能实测（Apple Silicon，OpenSSL 4.0.2，cryptography 50）
+
+| 操作 | 实测 |
+|---|---|
+| ML-KEM-768 封装 | ≈ 85μs/次（3 次 = 255μs） |
+| ML-KEM-768 解封装 | ≈ 122μs/次（3 次 = 366μs） |
+| EN 基线握手 | ≈ 84ms 中位（Argon2id PSK 哈希主导） |
+| EN-PQ 握手 | ≈ 70ms 中位——**PQ 增量 < 2ms**，被 Argon2 噪声淹没 |
+
+握手总耗时被 Argon2id（~60-80ms，套件无关红线）主导；PQ 增量仅 ~0.6ms
+（6 次 KEM 操作 × ~100μs）。性能预算断言**相对 EN 基线的增量**
+（< 10ms CI 裕度），不设绝对值上界——绝对值随 Argon2 参数漂移无意义。
 
 ---
 
@@ -484,15 +574,21 @@ ZH: (ciphertext, tag) = SM4-GCM_SEAL(encryption_key[16B], nonce=iv, plaintext, a
 shared = DH(E_new_local, E_new_peer)          // 全新临时-临时 DH（EN→X25519；ZH→SM2）
 IKM    = shared ‖ encryption_key ‖ auth_key ‖ replay_key   // 旧三元组链入
          ‖ N_req ‖ N_resp                          // 请求方 nonce 在前
-EN:  OKM = HKDF-SHA256(IKM, salt=b"SIPRekey", info=b"SIP-rekey", L=96)
-     new 三元组 = OKM[0:32] ‖ OKM[32:64] ‖ OKM[64:96]
-ZH:  OKM = HKDF-SM3(IKM,   salt=b"SIPRekey", info=b"SIP-rekey", L=80)
-     new 三元组 = OKM[0:16] ‖ OKM[16:48] ‖ OKM[48:80]   // SM4-128 + 2×32B
+EN:    OKM = HKDF-SHA256(IKM, salt=b"SIPRekey", info=b"SIP-rekey", L=96)
+       new 三元组 = OKM[0:32] ‖ OKM[32:64] ‖ OKM[64:96]
+EN-PQ: OKM = HKDF-SHA256(IKM, salt=b"SIPRekey", info=b"SIP-rekey", L=96)
+       new 三元组 = OKM[0:32] ‖ OKM[32:64] ‖ OKM[64:96]   // 布局同 EN（3×32B）
+ZH:    OKM = HKDF-SM3(IKM,   salt=b"SIPRekey", info=b"SIP-rekey", L=80)
+       new 三元组 = OKM[0:16] ‖ OKM[16:48] ‖ OKM[48:80]   // SM4-128 + 2×32B
 ```
 
-Rekey 消息内的 `ephemeral_pub` 编码随会话套件（EN 32B / ZH 65B，base64）；
+Rekey 消息内的 `ephemeral_pub` 编码随会话套件（EN 32B / ZH 65B，base64；
+EN-PQ 的 X25519 部分同 EN 32B——rekey 无 KEM 扩展，轮换仅刷新 DH 份）；
 签名摘要随套件（HMAC-SHA256 / HMAC-SM3）。会话状态携带 suite（缺省 EN），
 rekey 双方按同一套件派生——跨套件 rekey 因签名验证失败而被拒绝（fail-closed）。
+密钥布局由 `crypto/suite.py` 的 `KEY_LAYOUT` 显式表驱动（EN/EN-PQ 96B、
+ZH 80B），新增套件只改该表，不再依赖 `!= EN` 位置派生（v1.2 修复：早期
+实现 EN-PQ rekey 落入 ZH 16B 布局导致 ChaCha20 崩溃，审查发现后改表驱动）。
 
 ### 7.5 应用与切换时序
 
@@ -747,6 +843,7 @@ prev_tag 初值 = header_tag；此后 prev_tag_{i} = chunk_tag_{i-1}
 | D8 | 信封 `from_dict` 对未知字段 fail-closed（`TypeError` 未被 `parse_raw_message` 包装） | 演进约束已写入 §11.3 | 与 fail-closed 意图一致 | 记录在案 |
 | D9 | ZH 套件 SM2 密钥交换为**原始 ECDH**（共享秘密 = [d]P 的 x 坐标），非 GM/T 0003.3 完整密钥交换协议 | v1.1 引入；后者含显式确认流，与三重 DH 构造不兼容 | 身份绑定/认证性由 K1/K2 交叉 + PSK 混入 IKM 提供（与 EN 同构）；与 gmssl 独立实现交叉验证 | 如实记述（§3/§4.7/ADR-001） |
 | D10 | ZH 套件 AEAD 为 **SM4-GCM**，GB/T 体系内无单一强制 SM4-AEAD 标准 | v1.1 引入；RFC 8998（TLS_SM4_GCM_SM3）事实标准化 | GCM 构造本身为 NIST SP 800-38D 标准模式；nonce/tag 尺寸与 EN 同构 | 如实记述（§3/ADR-001）；若国标后续强制特定 AEAD 形态，属新套件演进 |
+| D11 | EN-PQ 混合套件 dual-PRF 组合器**无生产参考实现**（PQCrypto 2019 研究构造，SoK 定位 Research） | v1.2 引入；从研究文献自写（HKDF-SHA256 双 PRF 实例化 + 域分离盐 + step 标签） | 域分离/输入分离由测试盯着（test_dual_prf_* 三用例 + test_hybrid_step_secret_binds_both）；底层 HKDF-SHA256 为生产级原语 | 如实记述（§4.8.1）；后续可选工程降级 = 迁移到有生产参考的组合器（如单域 HKDF），属 EN-PQ 套件内演进不改 wire |
 
 ---
 
@@ -797,6 +894,13 @@ prev_tag 初值 = header_tag；此后 prev_tag_{i} = chunk_tag_{i-1}
 | §10.2 MCP ZH（响应冻结） | `test_sm_suite.py`（v2.2 新增） | TestZHMCP::`test_full_tool_flow_structure_frozen`（四工具键集与 EN 逐项一致） |
 | §11.3 EN wire 不变（红线） | `test_sm_suite.py`（v2.2 新增） | TestENWireUnchanged（全 3 用例：握手/消息/会话序列化无 suite 字段） |
 | 互操作（ZH 第二实现） | `test_interop_zh.py`（v2.2 新增） | TestVectorReplayZH（向量回放双向断言）TestLiveInteropZH（活体对话/rekey/信封）TestNegativeInteropZH（篡改/协商失败/向量域隔离） |
+| §4.8 EN-PQ 原语（ML-KEM-768） | `test_enpq_suite.py`（v1.2 新增） | TestMlKemPrimitive（封装往返/FIPS 203 尺寸/隐式拒绝） |
+| §4.8.1 dual-PRF 组合器 | `test_enpq_suite.py`（v1.2 新增） | TestHybridCombiner（确定性/标签域分离/输入分离/混合绑定） |
+| §4.8 EN-PQ 三重混合握手 | `test_enpq_suite.py`（v1.2 新增） | TestTripleHybridHandshake（双侧一致/Hello KEM 公钥/Auth 密文与 transcript_mac/协商拒绝/6816B wire 增量） |
+| §11.3 EN wire 不变（EN-PQ 红线） | `test_enpq_suite.py`（v1.2 新增） | TestLegacySuitesUnchanged（EN 无 KEM 字段/EN 端拒绝 EN-PQ Hello/ZH 回归） |
+| §4.8.3 EN-PQ 性能预算 | `test_enpq_suite.py`（v1.2 新增） | TestHybridPerformance（相对 EN 基线增量 < 10ms） |
+| §7 EN-PQ Rekey（布局表驱动） | `test_enpq_suite.py`（v1.2 新增） | TestHybridRekeyIntegration（握手→rekey→消息往返全链路，32B 布局两侧一致） |
+| §4.8 responder 输入校验 | `test_enpq_suite.py`（v1.2 新增） | TestResponderKemInputValidation（缺字段/短列表/坏 hex 干净拒绝 + CLI 接受 EN-PQ） |
 
 **向量与互操作验证链**：`scripts/interop/generate_vectors.py`（主库导出握手中间态/
 密钥/密文/tag 到 `tests/vectors/sip_test_vectors.json`；`--suite zh` 导出国密向量到
