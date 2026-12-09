@@ -220,16 +220,36 @@ sm2cvt 的密文/私钥 hex 容忍 `0x` 前缀与空白，`--file`/stdin 输入�
 
 ## dsh 接入
 
-本仓库根即一个 dsh 插件（`dsh-sip-protocol`，零部署纯声明式）：
+本仓库根即一个 dsh 插件（`dsh-sip-protocol` v0.3.0，零部署纯声明式）：
 `package.json` + `cordis.patch.yml` + `lib/index.mjs`。注册 agent 工具
+`sip_handshake`（三套件全握手密钥派生：EN/ZH/**EN-PQ 混合后量子**）、
 `sip_encrypt` / `sip_decrypt`（ChaCha20-Poly1305 AEAD 一次性加解密，见 SPEC D1）与
 `encrypted_file_pack` / `encrypted_file_unpack`（SIPFT1.0 流式加密文件工件），
 每次调用 spawn Python，不守护服务进程。前置条件：解释器可导入 `sip_protocol`
-（默认 `python3.11`，可用 `SIP_PYTHON` 覆盖）。
+（默认 `python3.11`，可用 `SIP_PYTHON` 覆盖；EN-PQ 需 `cryptography>=43`）。
 
 ```bash
 npx -y @deepseek-ai/dsh@0.1.2-rc.1 plugin --profile <profile> add <本仓库路径>
 ```
+
+### 长会话通道（MCP server，EN-PQ）
+
+工具插件的握手是单次验证/派生；agent 间**长会话**走 SIP MCP stdio server
+（dsh 0.2.1+ 各版本接入姿势见 [docs/dsh-integration.md](docs/dsh-integration.md)，
+0.2.3 推荐 server row）：
+
+```yaml
+- insert:
+    - id: mcp-sip-enpq
+      name: '@deepseek-ai/dsh-mcp-manager/server'
+      config:
+        serverName: sip-enpq
+        transport: stdio
+        command: /path/to/venv/bin/python
+        args: ['-m', 'sip_protocol', '--psk', '<PSK>', '--agent-id', 'dsh-agent', '--suite', 'EN-PQ']
+```
+
+（0.2.1 用户：改挂 `@deepseek-ai/dsh-mcp-client` 插件实例，字段同上。）
 
 ## 安全注意事项
 
