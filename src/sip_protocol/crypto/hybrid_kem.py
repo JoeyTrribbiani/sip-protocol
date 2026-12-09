@@ -19,6 +19,7 @@ dual-PRF 组合器（Bindel, Brendel, Fischlin, Goncalves, Stebila — PQCrypto 
 """
 
 import hashlib
+import hmac
 
 # dual-PRF 的两个 PRF 实例化均走 HKDF-Extract+Expand（SHA-256），
 # 但以不同的固定盐分离域：PRF_1 看经典份，PRF_2 看 PQ 份。
@@ -32,7 +33,6 @@ _STEP_LABELS = (b"SIP-hybrid-step-1", b"SIP-hybrid-step-2", b"SIP-hybrid-step-3"
 def _hkdf_sha256(ikm: bytes, salt: bytes, info: bytes, length: int = 32) -> bytes:
     """HKDF-SHA256（RFC 5869）——组合器内部 PRF 实例化"""
     # extract
-    prk = hmac_key = None
     prk = _hmac_sha256(salt, ikm)
     # expand
     okm = b""
@@ -46,8 +46,6 @@ def _hkdf_sha256(ikm: bytes, salt: bytes, info: bytes, length: int = 32) -> byte
 
 
 def _hmac_sha256(key: bytes, data: bytes) -> bytes:
-    import hmac
-
     return hmac.new(key, data, hashlib.sha256).digest()
 
 
@@ -97,8 +95,6 @@ def transcript_hash(kem_pubs: list, kem_cts: list, x25519_pubs: list) -> bytes:
     Returns:
         bytes: 32B SHA-256 transcript 哈希
     """
-    import hashlib
-
     h = hashlib.sha256()
     for pk, ct in zip(kem_pubs, kem_cts):
         h.update(pk)

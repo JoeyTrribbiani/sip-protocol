@@ -26,6 +26,15 @@ from ..crypto.argon2 import hash_psk
 from ..crypto.hkdf import derive_keys_triple_dh
 from ..crypto.suite import SUITE_EN, SUITE_EN_PQ, SUITE_ZH, digestmod, validate_suite
 from ..exceptions import SuiteNegotiationError, VersionNegotiationError
+from ..crypto.mlkem import (
+    KEM_PUBLIC_KEY_LENGTH,
+    decapsulate,
+    encapsulate,
+    generate_kem_keypair,
+    parse_kem_public_key,
+    serialize_kem_public_key,
+)
+from ..crypto.hybrid_kem import hybrid_shared_secret, transcript_hash
 
 HANDSHAKE_NONCE_LENGTH = 16
 PROTOCOL_VERSION = "SIP-1.0"
@@ -97,7 +106,6 @@ def initiate_handshake(
     kem_privates = []
     kem_pubs_hex: list[str] = []
     if suite == SUITE_EN_PQ:
-        from ..crypto.mlkem import generate_kem_keypair, serialize_kem_public_key
 
         for _ in range(3):
             kem_priv, kem_pub = generate_kem_keypair()
@@ -122,6 +130,44 @@ def initiate_handshake(
         agent_state["kem_pubkeys_wire"] = kem_pubs_hex
 
     return handshake_hello, agent_state
+
+
+def _encapsulate_hello_kems(handshake_hello: dict):
+    """EN-PQ responder 侧：校验并封装 Hello 三步 ML-KEM 公钥
+
+    结构校验（不可信输入，KEM 封装之前）——字段缺失/非列表/数量≠3/
+    元素非 hex/长度≠1184B/三公钥重复 → SuiteNegotiationError 干净拒绝。
+
+    Returns:
+        Tuple[list, list]: (kem_ciphertexts_hex, kem_pq_secrets)
+    """
+    kem_pubs_hex = handshake_hello.get("kem_pubkeys")
+    if not isinstance(kem_pubs_hex, list) or len(kem_pubs_hex) != 3:
+        raise SuiteNegotiationError(
+            message=(
+                "EN-PQ Hello 的 kem_pubkeys 必须为 3 把 ML-KEM-768 公钥列表，"
+                f"收到 {type(kem_pubs_hex).__name__}"
+                f"/{len(kem_pubs_hex) if isinstance(kem_pubs_hex, list) else 'n/a'} 项"
+            )
+        )
+    try:
+        kem_pubs = [parse_kem_public_key(bytes.fromhex(p)) for p in kem_pubs_hex]
+    except (ValueError, TypeError) as exc:
+        raise SuiteNegotiationError(
+            message=f"EN-PQ Hello 的 kem_pubkeys 元素非法（期望 {KEM_PUBLIC_KEY_LENGTH}B hex）: {exc}"
+        ) from exc
+    # 三把公钥互异（SPEC §4.8 MUST：防单密钥跨步复用关联）
+    if len(set(kem_pubs_hex)) != 3:
+        raise SuiteNegotiationError(
+            message="EN-PQ Hello 的 kem_pubkeys 三把公钥必须互不相同（收到重复）"
+        )
+    kem_ciphertexts_hex = []
+    kem_pq_secrets = []
+    for kem_pub in kem_pubs:
+        ct, ss_pq = encapsulate(kem_pub)
+        kem_ciphertexts_hex.append(ct.hex())
+        kem_pq_secrets.append(ss_pq)
+    return kem_ciphertexts_hex, kem_pq_secrets
 
 
 def respond_handshake(
@@ -154,9 +200,7 @@ def respond_handshake(
     suite = negotiate_suite(handshake_hello.get("suite", SUITE_EN), suite)
 
     # 验证时间戳（±5分钟）
-    current_time = int(time.time() * 1000)
-    hello_time = handshake_hello["timestamp"]
-    if abs(current_time - hello_time) > 5 * 60 * 1000:
+    if abs(int(time.time() * 1000) - handshake_hello["timestamp"]) > 5 * 60 * 1000:
         raise ValueError("时间戳验证失败：消息过期")
 
     # 解析Handshake_Hello（长度与套件不符给出协商向明确错误——含 suite 字段被剥离的跨套件握手）
@@ -177,13 +221,13 @@ def respond_handshake(
     identity_pub_bytes = serialize_public_key(identity_public_key)
     ephemeral_pub_bytes = serialize_public_key(ephemeral_public_key)
 
-    # 三重DH密钥交换（响应方视角）
-    # shared_1: identity_local × remote_ephemeral
-    shared_1 = dh_exchange(identity_private_key, remote_ephemeral_pub)
-    # shared_2: ephemeral_local × remote_identity
-    shared_2 = dh_exchange(ephemeral_private_key, remote_identity_pub)
-    # shared_3: ephemeral_local × remote_ephemeral
-    shared_3 = dh_exchange(ephemeral_private_key, remote_ephemeral_pub)
+    # 三重DH密钥交换（响应方视角；shared_1: identity_local × remote_ephemeral、
+    # shared_2: ephemeral_local × remote_identity、shared_3: ephemeral_local × remote_ephemeral）
+    shared_1, shared_2, shared_3 = (
+        dh_exchange(identity_private_key, remote_ephemeral_pub),
+        dh_exchange(ephemeral_private_key, remote_identity_pub),
+        dh_exchange(ephemeral_private_key, remote_ephemeral_pub),
+    )
 
     # PSK哈希
     psk_hash, _ = hash_psk(psk)
@@ -193,42 +237,11 @@ def respond_handshake(
     kem_ciphertexts_hex = None
     kem_pq_secrets = None
     if suite == SUITE_EN_PQ:
-        from ..crypto.mlkem import KEM_PUBLIC_KEY_LENGTH, encapsulate, parse_kem_public_key
-
-        # 结构校验（不可信输入，任何密码学计算之前——与 §4.5 防降级哲学一致）：
-        # 字段缺失/非列表/数量≠3/元素非 hex/长度≠1184B → 干净拒绝，不落裸异常
-        kem_pubs_hex = handshake_hello.get("kem_pubkeys")
-        if not isinstance(kem_pubs_hex, list) or len(kem_pubs_hex) != 3:
-            raise SuiteNegotiationError(
-                message=(
-                    "EN-PQ Hello 的 kem_pubkeys 必须为 3 把 ML-KEM-768 公钥列表，"
-                    f"收到 {type(kem_pubs_hex).__name__}"
-                    f"/{len(kem_pubs_hex) if isinstance(kem_pubs_hex, list) else 'n/a'} 项"
-                )
-            )
-        try:
-            kem_pubs = [parse_kem_public_key(bytes.fromhex(p)) for p in kem_pubs_hex]
-        except (ValueError, TypeError) as exc:
-            raise SuiteNegotiationError(
-                message=(
-                    f"EN-PQ Hello 的 kem_pubkeys 元素非法（期望 {KEM_PUBLIC_KEY_LENGTH}B hex）: {exc}"
-                )
-            ) from exc
-        # 三把公钥互异（SPEC §4.8 MUST：防单密钥跨步复用关联）
-        if len(set(kem_pubs_hex)) != 3:
-            raise SuiteNegotiationError(
-                message="EN-PQ Hello 的 kem_pubkeys 三把公钥必须互不相同（收到重复）"
-            )
-        kem_ciphertexts_hex = []
-        kem_pq_secrets = []
-        for kem_pub in kem_pubs:
-            ct, ss_pq = encapsulate(kem_pub)
-            kem_ciphertexts_hex.append(ct.hex())
-            kem_pq_secrets.append(ss_pq)
+        # 校验+封装抽 _encapsulate_hello_kems（结构校验在 KEM 封装之前，§4.8）
+        kem_ciphertexts_hex, kem_pq_secrets = _encapsulate_hello_kems(handshake_hello)
 
     # 派生会话密钥（三重DH）——EN-PQ 走混合组合，其余套件走纯 DH 份
     if suite == SUITE_EN_PQ:
-        from ..crypto.hybrid_kem import hybrid_shared_secret
 
         assert kem_pq_secrets is not None and kem_ciphertexts_hex is not None
         mixed_1 = hybrid_shared_secret(shared_2, kem_pq_secrets[0], step=1)
@@ -252,56 +265,16 @@ def respond_handshake(
     auth_key = session_keys[1]
     replay_key = session_keys[2]
 
-    # 生成HMAC签名（EN → HMAC-SHA256；ZH → HMAC-SM3）
-    # 注意：auth_data不包含identity_pub，只包含ephemeral_pub、nonce和timestamp
+    # 构建并签名 Auth 消息（含 EN-PQ 密文与 transcript_mac）——抽 _build_auth_message
     timestamp = int(time.time() * 1000)
-    auth_data = {
-        "ephemeral_pub": ephemeral_pub_bytes.hex(),
-        "nonce": nonce.hex(),
-        "timestamp": timestamp,
-    }
-    auth_json = json.dumps(auth_data).encode()
-    signature = hmac.new(auth_key, auth_json, digestmod(suite)).digest()
-
-    # 构建Handshake_Auth消息
-    # 注意：identity_pub在消息的顶层，不在auth_data中
-    handshake_auth = {
-        "version": PROTOCOL_VERSION,
-        "type": "handshake",
-        "step": "auth",
-        "timestamp": timestamp,  # 复用同一个timestamp变量，确保HMAC验证一致
-        "identity_pub": identity_pub_bytes.hex(),  # 身份公钥在顶层
-        "auth_data": {
-            "ephemeral_pub": ephemeral_pub_bytes.hex(),
-            "nonce": nonce.hex(),
-        },
-        "signature": base64.b64encode(signature).decode(),
-    }
-    # ZH 显式回显套件（发起方校验点；EN 不加字段——wire 逐字节不变）
-    if suite == SUITE_ZH:
-        handshake_auth["suite"] = SUITE_ZH
-
-    # EN-PQ：回显套件 + 三步密文 + transcript 绑定 MAC
-    # transcript_mac = HMAC(auth_key, hash(pk_1||ct_1||pk_2||ct_2||pk_3||ct_3||x25519_pubs))
-    # 密文交给发起方解封装；transcript_mac 让发起方校验密文未被替换（密钥确认的 KEM 域绑定）
-    if suite == SUITE_EN_PQ:
-        from ..crypto.hybrid_kem import transcript_hash
-
-        assert kem_ciphertexts_hex is not None
-        handshake_auth["suite"] = SUITE_EN_PQ
-        handshake_auth["kem_ciphertexts"] = kem_ciphertexts_hex
-        # 真正的 transcript 输入：对端（发起方）三把 ML-KEM 公钥 + 本地产生的三份密文
-        t_hash = transcript_hash(
-            [bytes.fromhex(p) for p in handshake_hello["kem_pubkeys"]],
-            [bytes.fromhex(c) for c in kem_ciphertexts_hex],
-            [
-                bytes.fromhex(handshake_hello["identity_pub"]),
-                bytes.fromhex(handshake_hello["ephemeral_pub"]),
-                identity_pub_bytes,
-                ephemeral_pub_bytes,
-            ],
-        )
-        handshake_auth["transcript_mac"] = hmac.new(auth_key, t_hash, digestmod(suite)).hexdigest()
+    handshake_auth = _build_auth_message(
+        suite,
+        auth_key,
+        {"identity": identity_pub_bytes, "ephemeral": ephemeral_pub_bytes, "nonce": nonce},
+        timestamp,
+        handshake_hello,
+        kem_ciphertexts_hex,
+    )
 
     # 保存Agent状态
     agent_state = {
@@ -323,6 +296,110 @@ def respond_handshake(
         agent_state,
         {"encryption_key": encryption_key, "auth_key": auth_key, "replay_key": replay_key},
     )
+
+
+def _decapsulate_auth_kems(handshake_auth: dict, kem_privates: list) -> list:
+    """EN-PQ initiator 侧：校验并解封装 Auth 三步 ML-KEM 密文
+
+    结构校验（不可信输入，解封装之前，与 responder 侧对称）——
+    字段缺失/非列表/数量≠3/元素非 hex → SuiteNegotiationError 干净拒绝。
+
+    Returns:
+        list: 三步 PQ 共享秘密
+    """
+    kem_cts_hex = handshake_auth.get("kem_ciphertexts")
+    if not isinstance(kem_cts_hex, list) or len(kem_cts_hex) != 3:
+        raise SuiteNegotiationError(
+            message=(
+                "EN-PQ Auth 的 kem_ciphertexts 必须为 3 份 ML-KEM-768 密文列表，"
+                f"收到 {type(kem_cts_hex).__name__}"
+                f"/{len(kem_cts_hex) if isinstance(kem_cts_hex, list) else 'n/a'} 项"
+            )
+        )
+    try:
+        [bytes.fromhex(c) for c in kem_cts_hex]
+    except (ValueError, TypeError) as exc:
+        raise SuiteNegotiationError(
+            message=f"EN-PQ Auth 的 kem_ciphertexts 元素非法（期望 1088B hex）: {exc}"
+        ) from exc
+    return [
+        decapsulate(kem_priv, bytes.fromhex(ct_hex))
+        for kem_priv, ct_hex in zip(kem_privates, kem_cts_hex)
+    ]
+
+
+def _verify_transcript_mac(
+    handshake_auth: dict, agent_state: dict, auth_key: bytes, suite: str
+) -> None:
+    """EN-PQ：校验 transcript 绑定 MAC（密文/公钥替换在此失败，§4.8.2）"""
+    expected_t_hash = transcript_hash(
+        [bytes.fromhex(p) for p in agent_state["kem_pubkeys_wire"]],
+        [bytes.fromhex(c) for c in handshake_auth["kem_ciphertexts"]],
+        [
+            serialize_public_key(agent_state["identity_public_key"]),
+            serialize_public_key(agent_state["ephemeral_public_key"]),
+            bytes.fromhex(handshake_auth["identity_pub"]),
+            bytes.fromhex(handshake_auth["auth_data"]["ephemeral_pub"]),
+        ],
+    )
+    expected_transcript_mac = hmac.new(auth_key, expected_t_hash, digestmod(suite)).hexdigest()
+    if not hmac.compare_digest(handshake_auth.get("transcript_mac", ""), expected_transcript_mac):
+        raise ValueError("EN-PQ transcript 绑定 MAC 验证失败（密文或公钥被篡改）")
+
+
+def _build_auth_message(
+    suite: str,
+    auth_key: bytes,
+    local_pubs: dict,
+    timestamp: int,
+    handshake_hello: dict,
+    kem_ciphertexts_hex=None,
+):
+    """构建 Handshake_Auth 消息（含 HMAC 签名与 EN-PQ transcript 绑定 MAC）"""
+    # 注意：auth_data 不含 identity_pub（顶层字段，KDF 隐式认证）；时间戳与 HMAC 同源
+    identity_pub_bytes = local_pubs["identity"]
+    ephemeral_pub_bytes = local_pubs["ephemeral"]
+    nonce = local_pubs["nonce"]
+    auth_data = {
+        "ephemeral_pub": ephemeral_pub_bytes.hex(),
+        "nonce": nonce.hex(),
+        "timestamp": timestamp,
+    }
+    auth_json = json.dumps(auth_data).encode()
+    signature = hmac.new(auth_key, auth_json, digestmod(suite)).digest()
+
+    handshake_auth = {
+        "version": PROTOCOL_VERSION,
+        "type": "handshake",
+        "step": "auth",
+        "timestamp": timestamp,  # 复用同一个 timestamp，确保 HMAC 验证一致
+        "identity_pub": identity_pub_bytes.hex(),  # 身份公钥在顶层
+        "auth_data": {
+            "ephemeral_pub": ephemeral_pub_bytes.hex(),
+            "nonce": nonce.hex(),
+        },
+        "signature": base64.b64encode(signature).decode(),
+    }
+    # ZH 显式回显套件（发起方校验点；EN 不加字段——wire 逐字节不变）
+    if suite == SUITE_ZH:
+        handshake_auth["suite"] = SUITE_ZH
+    # EN-PQ：回显套件 + 三步密文 + transcript 绑定 MAC
+    if suite == SUITE_EN_PQ:
+        assert kem_ciphertexts_hex is not None
+        handshake_auth["suite"] = SUITE_EN_PQ
+        handshake_auth["kem_ciphertexts"] = kem_ciphertexts_hex
+        t_hash = transcript_hash(
+            [bytes.fromhex(p) for p in handshake_hello["kem_pubkeys"]],
+            [bytes.fromhex(c) for c in kem_ciphertexts_hex],
+            [
+                bytes.fromhex(handshake_hello["identity_pub"]),
+                bytes.fromhex(handshake_hello["ephemeral_pub"]),
+                identity_pub_bytes,
+                ephemeral_pub_bytes,
+            ],
+        )
+        handshake_auth["transcript_mac"] = hmac.new(auth_key, t_hash, digestmod(suite)).hexdigest()
+    return handshake_auth
 
 
 def complete_handshake(handshake_auth: dict, agent_state: dict):
@@ -373,31 +450,7 @@ def complete_handshake(handshake_auth: dict, agent_state: dict):
 
     # 派生会话密钥（三重DH）——EN-PQ 走混合组合：解封装响应方三步密文得 PQ 份
     if suite == SUITE_EN_PQ:
-        from ..crypto.hybrid_kem import hybrid_shared_secret, transcript_hash
-        from ..crypto.mlkem import decapsulate
-
-        kem_privates = agent_state["kem_private_keys"]
-        # 解封装前结构校验（不可信 Auth；与 responder 侧 kem_pubkeys 校验对称）：
-        # 字段缺失/非列表/数量≠3/元素非 hex → SuiteNegotiationError 干净拒绝
-        kem_cts_hex = handshake_auth.get("kem_ciphertexts")
-        if not isinstance(kem_cts_hex, list) or len(kem_cts_hex) != 3:
-            raise SuiteNegotiationError(
-                message=(
-                    "EN-PQ Auth 的 kem_ciphertexts 必须为 3 份 ML-KEM-768 密文列表，"
-                    f"收到 {type(kem_cts_hex).__name__}"
-                    f"/{len(kem_cts_hex) if isinstance(kem_cts_hex, list) else 'n/a'} 项"
-                )
-            )
-        try:
-            [bytes.fromhex(c) for c in kem_cts_hex]
-        except (ValueError, TypeError) as exc:
-            raise SuiteNegotiationError(
-                message=f"EN-PQ Auth 的 kem_ciphertexts 元素非法（期望 1088B hex）: {exc}"
-            ) from exc
-        kem_ss = [
-            decapsulate(kem_priv, bytes.fromhex(ct_hex))
-            for kem_priv, ct_hex in zip(kem_privates, kem_cts_hex)
-        ]
+        kem_ss = _decapsulate_auth_kems(handshake_auth, agent_state["kem_private_keys"])
         mixed_1 = hybrid_shared_secret(shared_1, kem_ss[0], step=1)
         mixed_2 = hybrid_shared_secret(shared_2, kem_ss[1], step=2)
         mixed_3 = hybrid_shared_secret(shared_3, kem_ss[2], step=3)
@@ -414,23 +467,7 @@ def complete_handshake(handshake_auth: dict, agent_state: dict):
 
     # EN-PQ：校验 transcript 绑定 MAC（密文替换/中间人篡改在此失败）
     if suite == SUITE_EN_PQ:
-        from ..crypto.hybrid_kem import transcript_hash
-
-        expected_t_hash = transcript_hash(
-            [bytes.fromhex(p) for p in agent_state["kem_pubkeys_wire"]],
-            [bytes.fromhex(c) for c in handshake_auth["kem_ciphertexts"]],
-            [
-                serialize_public_key(agent_state["identity_public_key"]),
-                serialize_public_key(agent_state["ephemeral_public_key"]),
-                bytes.fromhex(handshake_auth["identity_pub"]),
-                bytes.fromhex(handshake_auth["auth_data"]["ephemeral_pub"]),
-            ],
-        )
-        expected_transcript_mac = hmac.new(auth_key, expected_t_hash, digestmod(suite)).hexdigest()
-        if not hmac.compare_digest(
-            handshake_auth.get("transcript_mac", ""), expected_transcript_mac
-        ):
-            raise ValueError("EN-PQ transcript 绑定 MAC 验证失败（密文或公钥被篡改）")
+        _verify_transcript_mac(handshake_auth, agent_state, auth_key, suite)
 
     # 验证HMAC签名（EN → HMAC-SHA256；ZH → HMAC-SM3）
     # 注意：auth_data不包含identity_pub，只包含ephemeral_pub、nonce和timestamp
