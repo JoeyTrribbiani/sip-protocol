@@ -229,7 +229,8 @@ sm2cvt 的密文/私钥 hex 容忍 `0x` 前缀与空白，`--file`/stdin 输入�
 （默认 `python3.11`，可用 `SIP_PYTHON` 覆盖；EN-PQ 需 `cryptography>=43`）。
 
 ```bash
-npx -y @deepseek-ai/dsh@0.1.2-rc.1 plugin --profile <profile> add <本仓库路径>
+npx -y @deepseek-ai/dsh plugin --profile <profile> add <本仓库路径>
+# 或从 npm 安装：npx -y @deepseek-ai/dsh plugin --profile <profile> add dsh-sip-protocol
 ```
 
 ### 长会话通道（MCP server，EN-PQ）
