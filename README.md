@@ -3,7 +3,7 @@
 Secure Inter-agent Protocol 为两个 Agent 提供握手、加密消息和密钥轮换。宿主负责传输消息。
 本协议与 RFC 3261 的同名会话发起协议无关。
 
-当前源码对应 Python `sip-protocol` 2.8.0、dsh 插件 `dsh-sip-protocol` 0.4.3 和
+当前源码对应 Python `sip-protocol` 2.8.0、dsh 插件 `dsh-sip-protocol` 0.4.4 和
 [协议规范 v1.3](./docs/SPEC.md)。线协议版本仍为 `SIP-1.0`。
 
 ## 选择入口
@@ -142,13 +142,13 @@ sm2cvt 的密文/私钥 hex 容忍 `0x` 前缀与空白，`--file`/stdin 输入�
 
 ## dsh 接入
 
-`dsh-sip-protocol` 0.4.3 的 `sip_handshake` 在一次本地调用中模拟双方，执行实际握手并核对派生结果。
-在 0.4.3 中，`EN-PQ` 和 `EN-PQ-1024` 均提供字段结构相同的三步握手摘要。
+`dsh-sip-protocol` 0.4.4 的 `sip_handshake` 在一次本地调用中模拟双方，执行实际握手并核对派生结果。
+在 0.4.4 中，`EN-PQ` 和 `EN-PQ-1024` 均提供字段结构相同的三步握手摘要。
 成功摘要包含 `ok`、`suite`、`algorithm` 和 `keys_match`。两个混合套件的摘要及显式导出还包含 `steps`、`public_key_bytes` 和 `ciphertext_bytes`。
 - `EN-PQ`（ML-KEM-768）共 3 步，每步公钥 1184 字节、密文 1088 字节。
 - `EN-PQ-1024`（ML-KEM-1024）共 3 步，每步公钥 1568 字节、密文 1568 字节。
 
-0.4.3 的所有套件默认仅返回确认摘要。导出密钥和握手报文须由受信宿主设置 `config.allowKeyExport = true`，并在调用时显式传入布尔值 `export_keys: true`。摘要模式不会隐藏宿主记录的输入。禁止记录密钥和握手报文。
+0.4.4 的所有套件默认仅返回确认摘要。导出密钥和握手报文须由受信宿主设置 `config.allowKeyExport = true`，并在调用时显式传入布尔值 `export_keys: true`。摘要模式不会隐藏宿主记录的输入。禁止记录密钥和握手报文。
 
 五个工具只接受 DSH 注册表中的当前 Agent 活对象，本机核验不证明远端身份。未授权导出或执行失败立即触发脱敏告警并隔离该 Agent 在当前插件实例中的五个工具。其他 Agent 不受影响。
 隔离后的下一次有效调用仅申请 DSH 一次性恢复审批。缺少审批服务、拒绝、超时、取消或审批失效均保持隔离。收到 `recovered_retry` 后请手动重试，插件不会自动重放。

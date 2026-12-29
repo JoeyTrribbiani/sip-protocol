@@ -5,7 +5,7 @@
 | 版本 | 安全维护状态 |
 |------|-------------|
 | Python `sip-protocol` 2.8.0 | 当前维护版本 |
-| npm `dsh-sip-protocol` 0.4.3 | 当前维护版本 |
+| npm `dsh-sip-protocol` 0.4.4 | 当前维护版本 |
 | ≤ 2.0.x | ❌ 不再维护（v2.0 起为 encryption-only 架构，旧版含已移除的明文落盘 file_transfer） |
 
 ## 攻击面与信任模型

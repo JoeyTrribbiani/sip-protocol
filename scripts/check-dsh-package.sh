@@ -7,20 +7,25 @@ python="${SIP_PYTHON:-$PWD/.venv/bin/python}"
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-mkdir -p "$work/host" "$work/home" "$work/profile"
-npm pack --offline --ignore-scripts --loglevel=error --pack-destination "$work"
-cp tests/dsh-packed.mjs "$work/host/"
 src="$PWD"
-cd "$work/host"
-echo '{"private":true,"name":"sip-check","dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","dsh-sip-protocol"]}}}' > package.json
-npm install --ignore-scripts --no-audit --no-fund --no-save --no-package-lock \
-  @deepseek-ai/dsh@0.4.0-rc.1 @deepseek-ai/dsh-tools@0.4.0-rc.1 "$work"/dsh-sip-protocol-*.tgz
+npm pack --offline --ignore-scripts --loglevel=error --pack-destination "$work"
+for version in 0.4.0-alpha.3 0.4.0-rc.1; do
+  (
+    run="$work/$version"
+    mkdir -p "$run/host" "$run/home" "$run/profile"
+    cp "$src/tests/dsh-packed.mjs" "$run/host/"
+    cd "$run/host"
+    echo '{"private":true,"name":"sip-check","dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","dsh-sip-protocol"]}}}' > package.json
+    npm install --ignore-scripts --no-audit --no-fund --no-save --no-package-lock \
+      "@deepseek-ai/dsh@$version" "@deepseek-ai/dsh-tools@$version" "$work"/dsh-sip-protocol-*.tgz
 
-# 仅给独立宿主提供测试所需的变量，防止继承账号配置。
-isolated=(env -i "PATH=$PATH" "HOME=$work/home" "TMPDIR=$work" "DSH_HOME=$work/profile"
-  DSH_TELEMETRY_DISABLED=1 "SIP_PYTHON=$python")
-"${isolated[@]}" node dsh-packed.mjs
-cd node_modules/dsh-sip-protocol
-mkdir tests
-cp "$src"/tests/dsh*.test.mjs tests/
-"${isolated[@]}" node --test tests/dsh*.test.mjs
+    # 仅给独立宿主提供测试所需的变量，防止继承账号配置。
+    isolated=(env -i "PATH=$PATH" "HOME=$run/home" "TMPDIR=$run" "DSH_HOME=$run/profile"
+      DSH_TELEMETRY_DISABLED=1 "SIP_PYTHON=$python")
+    "${isolated[@]}" node dsh-packed.mjs
+    cd node_modules/dsh-sip-protocol
+    mkdir tests
+    cp "$src"/tests/dsh*.test.mjs tests/
+    "${isolated[@]}" node --test tests/dsh*.test.mjs
+  )
+done

@@ -7,7 +7,14 @@ const require = createRequire(import.meta.url);
 const manifest = require('../package.json');
 const toolsMeta = require('@deepseek-ai/dsh-tools/package.json');
 
-const DSH_VERSION = '0.4.0-rc.1';
+const DSH_VERSION = '>=0.4.0-alpha.3 <0.4.1-0';
+import {
+  evaluatePluginCompatibility,
+  getDshRuntimeVersion,
+} from '@deepseek-ai/dsh-app-boot';
+const semver = createRequire(
+  require.resolve('@deepseek-ai/dsh-app-boot'),
+)('semver');
 
 function assertHostRequirements(metadata) {
   assert.equal(
@@ -56,19 +63,112 @@ function assertPackagingWhitelist(metadata) {
   );
 }
 
-test('npm package version is 0.4.3', () => {
-  assert.equal(manifest.version, '0.4.3');
+test('npm package version is 0.4.4', () => {
+  assert.equal(manifest.version, '0.4.4');
 });
 
-test('manifest declares exact DSH 0.4.0-rc.1 host compatibility', () => {
+test('manifest declares the approved DSH compatibility range', () => {
   assertHostRequirements(manifest);
 });
 
-test('installed dsh-tools version matches the declared peer exactly', () => {
-  assert.equal(toolsMeta.version, DSH_VERSION);
+test('installed DSH runtime and tools fit the declared peer', () => {
+  const runtimeVersion = getDshRuntimeVersion();
+  assert.equal(toolsMeta.version, runtimeVersion);
   assert.equal(
     manifest.peerDependencies['@deepseek-ai/dsh-tools'],
-    toolsMeta.version,
+    DSH_VERSION,
+  );
+  assert.ok(semver.satisfies(runtimeVersion, DSH_VERSION));
+  assert.equal(
+    evaluatePluginCompatibility(manifest, {}, runtimeVersion),
+    undefined,
+  );
+});
+
+test('synthetic versions exercise the DSH evaluator and npm peer range', () => {
+  const versions = [
+    ['0.4.0-alpha.2', false],
+    ['0.4.0-alpha.3', true],
+    ['0.4.0-rc.1', true],
+    ['0.4.0', true],
+    ['0.4.1-rc.1', false],
+  ];
+
+  for (const [version, compatible] of versions) {
+    const candidate = {
+      ...manifest,
+      engines: { ...manifest.engines, dsh: DSH_VERSION },
+      peerDependencies: {
+        ...manifest.peerDependencies,
+        '@deepseek-ai/dsh-tools': DSH_VERSION,
+      },
+    };
+    const evaluated = evaluatePluginCompatibility(candidate, {}, version);
+    const peerCompatible = semver.satisfies(
+      version,
+      candidate.peerDependencies['@deepseek-ai/dsh-tools'],
+    );
+    assert.equal(evaluated === undefined, compatible, `evaluator ${version}`);
+    assert.equal(peerCompatible, compatible, `peer ${version}`);
+  }
+});
+
+test('DSH engine validation takes precedence over conflicting peers', () => {
+  const version = '0.4.0-alpha.3';
+  const engineWins = {
+    ...manifest,
+    engines: { ...manifest.engines, dsh: DSH_VERSION },
+    peerDependencies: {
+      ...manifest.peerDependencies,
+      '@deepseek-ai/dsh-tools': '<0.4.0-alpha.3',
+    },
+  };
+  assert.equal(evaluatePluginCompatibility(engineWins, {}, version), undefined);
+  assert.equal(
+    semver.satisfies(
+      version,
+      engineWins.peerDependencies['@deepseek-ai/dsh-tools'],
+    ),
+    false,
+  );
+
+  const invalidEngine = {
+    ...engineWins,
+    engines: { ...engineWins.engines, dsh: 'invalid' },
+    peerDependencies: {
+      ...engineWins.peerDependencies,
+      '@deepseek-ai/dsh-tools': DSH_VERSION,
+    },
+  };
+  assert.notEqual(
+    evaluatePluginCompatibility(invalidEngine, {}, version),
+    undefined,
+  );
+  assert.ok(
+    semver.satisfies(
+      version,
+      invalidEngine.peerDependencies['@deepseek-ai/dsh-tools'],
+    ),
+  );
+});
+
+test('DSH checks every peer when engines.dsh is absent', () => {
+  const version = '0.4.0-alpha.3';
+  const engines = { ...manifest.engines };
+  delete engines.dsh;
+  const fallback = { ...manifest, engines };
+  assert.equal(evaluatePluginCompatibility(fallback, {}, version), undefined);
+
+  const incompatibleExtraPeer = {
+    ...fallback,
+    peerDependencies: {
+      ...fallback.peerDependencies,
+      '@deepseek-ai/dsh-app-boot': '<0.4.0-alpha.3',
+    },
+  };
+  assert.notEqual(
+    evaluatePluginCompatibility(incompatibleExtraPeer, {}, version),
+    undefined,
   );
 });
 

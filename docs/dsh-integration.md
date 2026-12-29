@@ -1,11 +1,13 @@
 # 在 dsh 中使用 SIP
 
-`dsh-sip-protocol` 0.4.3 提供五个一次性工具。需要两端分别保持会话时，请另装完整的
+`dsh-sip-protocol` 0.4.4 提供五个一次性工具。需要两端分别保持会话时，请另装完整的
 Python `sip-protocol` 2.8.0，使用 stdio MCP 服务。两种入口的同名工具有不同的参数与生命周期。
 
 ## 安装一次性工具
 
-1. 使用 Node.js `^24.22.3 || >=26.13.1` 和 DSH 候选版 `0.4.0-rc.1`，安装同版本的 `@deepseek-ai/dsh-tools`，在插件源码根目录运行 `node --test tests/dsh-host.test.mjs`。
+1. 使用 Node.js `^24.22.3 || >=26.13.1`，安装 DSH 和同版本的 `@deepseek-ai/dsh-tools`，两者的兼容范围均为 `>=0.4.0-alpha.3 <0.4.1-0`。
+   在插件源码根目录运行 `bash scripts/check-dsh-package.sh`，分别在独立环境中安装真实宿主 `0.4.0-alpha.3` 和 `0.4.0-rc.1` 及各自同版本的工具包，用同一份 npm 安装包验证冷启动、五工具挂载、握手和回归。其他版本仅用于模拟 SemVer 判断。
+   市场索引可能滞后于 npm 发布，发布版本和依赖声明请查阅 npm 元数据。npm 安装时独立校验 `@deepseek-ai/dsh-tools` 的 peer 范围。DSH 加载时优先使用 `engines.dsh`，仅在该字段缺失时回退到同族 peer 声明。
 2. 在独立的 Python 3.11+ 环境中安装两个运行时依赖。插件默认启动 `python3.11`。
    如使用其他解释器，在启动 dsh 前设置 `SIP_PYTHON` 指向该解释器。
 3. 在插件源码根目录生成本地安装包。将安装包加入使用该插件的 dsh 宿主，并通过随包的
@@ -17,8 +19,8 @@ python3.11 -I -B -c 'import argon2; from cryptography.hazmat.primitives.asymmetr
 npm pack
 ```
 
-`npm pack` 生成 `dsh-sip-protocol-0.4.3.tgz`。在宿主项目中可用
-`npm install ./dsh-sip-protocol-0.4.3.tgz` 安装已放在当前目录的包。
+`npm pack` 生成 `dsh-sip-protocol-0.4.4.tgz`。在宿主项目中可用
+`npm install ./dsh-sip-protocol-0.4.4.tgz` 安装已放在当前目录的包。
 仅安装 npm 依赖不会修改现有 dsh 配置。插件按次以 `-I -B` 启动 Python，读取包内
 `src/sip_protocol` 的原语、协议和文件模块。无需额外安装 Python SIP 包即可使用这五个工具。
 包内不包含 Python 解释器、第三方 Python 依赖或完整 MCP 服务。
@@ -54,7 +56,7 @@ npm pack
 }
 ```
 
-`dsh-sip-protocol` 0.4.3 为 `EN-PQ` 和 `EN-PQ-1024` 两个套件均提供三步握手摘要。
+`dsh-sip-protocol` 0.4.4 为 `EN-PQ` 和 `EN-PQ-1024` 两个套件均提供三步握手摘要。
 所有套件的成功摘要都包含 `ok`、`suite`、`algorithm` 和 `keys_match`。`EN`、`ZH` 的摘要仅含这四个字段。
 两个混合套件的摘要和显式导出还包含以下三项，长度按每步的原始字节数计算。
 

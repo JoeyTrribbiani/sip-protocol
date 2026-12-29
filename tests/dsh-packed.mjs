@@ -9,7 +9,23 @@ import { INSTALL_ANCHOR, runProfile } from '@deepseek-ai/dsh/profile-boot';
 const require = createRequire(import.meta.url);
 const plugin = require('dsh-sip-protocol/package.json');
 const profile = loadProfileDirectory('dsh', process.cwd(), INSTALL_ANCHOR);
-assert.equal(getDshRuntimeVersion(), plugin.engines.dsh);
+import { evaluatePluginCompatibility } from '@deepseek-ai/dsh-app-boot';
+const semver = createRequire(
+  require.resolve('@deepseek-ai/dsh-app-boot'),
+)('semver');
+const runtimeVersion = getDshRuntimeVersion();
+const toolsMeta = require('@deepseek-ai/dsh-tools/package.json');
+assert.equal(toolsMeta.version, runtimeVersion);
+assert.ok(
+  semver.satisfies(
+    runtimeVersion,
+    plugin.peerDependencies['@deepseek-ai/dsh-tools'],
+  ),
+);
+assert.equal(
+  evaluatePluginCompatibility(plugin, {}, runtimeVersion),
+  undefined,
+);
 assert.equal(profile.skippedBundles.length, 0);
 assert.deepEqual(profile.layers.map(layer => layer.packageName),
   ['@deepseek-ai/dsh-base', 'dsh-sip-protocol']);
