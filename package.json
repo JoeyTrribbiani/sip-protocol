@@ -1,6 +1,6 @@
 {
   "name": "dsh-sip-protocol",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "SIP tools for dsh with X25519 + ML-KEM-768 or ML-KEM-1024 hybrid handshakes, authenticated encryption and streaming file transfer. Bundled Python source requires Python 3.11+, cryptography and argon2-cffi.",
   "type": "module",
   "main": "lib/index.mjs",

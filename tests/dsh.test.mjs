@@ -4,10 +4,127 @@ import { randomBytes } from 'node:crypto';
 import { apply } from '../lib/index.mjs';
 import { confirm1024 } from '../lib/confirm-1024.mjs';
 
+import { createSipDefense } from '../lib/index.mjs';
+
 const registered = new Map();
+const testAgents = new Map();
+let nextAgent = 0;
 apply({
-  effect: callback => callback(), logger: { info() {} },
-  tools: { register(tool) { registered.set(tool.name, tool); } },
+  effect: callback => callback(), logger: { info() {}, warn() {} },
+  agents: { get: id => testAgents.get(id) },
+  tools: { register(tool) {
+    registered.set(tool.name, { ...tool, output: tool.output, async execute(args) {
+      const agent = { id: String(++nextAgent) };
+      testAgents.set(agent.id, agent);
+      try {
+        return await tool.execute(args, { agent, callId: 'call', signal: new AbortController().signal });
+      } finally {
+        testAgents.delete(agent.id);
+      }
+    } });
+  } },
+}, { allowKeyExport: true });
+
+function sipCase(request, config) {
+  const agent = { id: 'a' }, agents = new Map([['a', agent]]), logs = [];
+  const ctx = { agents: { get: id => agents.get(id) }, approval: { request },
+    logger: { warn: (...args) => logs.push(args) } };
+  const exec = { agent, callId: 'call', signal: new AbortController().signal };
+  return { ctx, exec, agents, logs, guard: createSipDefense(ctx, config) };
+}
+const sipError = error => ({ ok: false, error });
+
+test('仅信任当前注册对象，所有套件默认只给摘要', async () => {
+  const { guard, exec, ctx, agents, logs } = sipCase();
+  const seen = [];
+  const run = guard('sip_handshake', (args, e) => {
+    assert.equal(e, exec);
+    seen.push(args.export_keys);
+    return { ok: true, data: 7 };
+  });
+  const forged = { agent: exec.agent, approved: true, allowKeyExport: true };
+  for (const e of [{}, { agent: { id: 'a' } }, { agent: { id: '' } }]) {
+    assert.deepEqual(await run(forged, e), sipError('identity_denied'));
+  }
+  agents.delete('a');
+  assert.deepEqual(await run(forged, exec), sipError('identity_denied'));
+  agents.set('a', exec.agent);
+  for (const suite of ['EN', 'ZH', 'EN-PQ', 'EN-PQ-1024']) {
+    assert.deepEqual(await run({ suite }, exec), { ok: true, data: 7 });
+  }
+  assert.deepEqual(await run({ ...forged, export_keys: true }, exec), sipError('isolated'));
+  assert.deepEqual(seen, [false, false, false, false]);
+  assert.deepEqual(logs.at(-1), ['isolated']);
+  const other = createSipDefense(ctx, { allowKeyExport: true });
+  await other('sip_handshake', a => ({ ok: true, value: seen.push(a.export_keys) }))({ export_keys: true }, exec);
+  assert.equal(seen.at(-1), true);
+});
+
+test('异常立即跨工具隔离，审批单飞且获批后须显式重试', async () => {
+  const pending = Promise.withResolvers();
+  let calls = 0, requests = 0;
+  const { guard, exec, agents, logs } = sipCase(async opts => {
+    requests++;
+    assert.equal(opts.agent, exec.agent);
+    assert.equal(opts.toolName, 'encrypted_file_pack');
+    assert.equal(opts.callId, 'call');
+    assert.ok(opts.signal);
+    return pending.promise;
+  });
+  const fail = guard('sip_encrypt', () => { throw Error('private'); });
+  const run = guard('encrypted_file_pack', () => ({ ok: true, n: ++calls }));
+  assert.deepEqual(await fail({}, exec), sipError('operation_failed'));
+  assert.deepEqual(logs, [['operation_failed']]);
+  const blocked = run({}, exec);
+  assert.deepEqual(await run({}, exec), sipError('isolated'));
+  assert.equal(requests, 1);
+  const peer = { id: 'b' };
+  agents.set('b', peer);
+  assert.equal((await run({}, { agent: peer })).n, 1);
+  pending.resolve('allowed-once');
+  assert.deepEqual(await blocked, sipError('recovered_retry'));
+  assert.equal(calls, 1);
+  assert.equal((await run({}, exec)).n, 2);
+});
+
+test('取消、主体替换和较晚完成的失败均使审批失效', async () => {
+  for (const mode of ['abort', 'replace', 'failure']) {
+    const p = Promise.withResolvers(), late = Promise.withResolvers();
+    const { guard, exec, agents } = sipCase(async () => p.promise);
+    const ac = new AbortController();
+    exec.signal = ac.signal;
+    const job = guard('sip_encrypt', () => late.promise)({}, exec);
+    const run = guard('sip_decrypt', () => ({ ok: false, error: 'private' }));
+    assert.deepEqual(await run({}, exec), sipError('operation_failed'));
+    const recovery = run({}, exec);
+    if (mode === 'abort') ac.abort();
+    if (mode === 'replace') agents.set('a', { id: 'a' });
+    if (mode === 'failure') {
+      late.resolve({ ok: false });
+      assert.deepEqual(await job, sipError('operation_failed'));
+    }
+    if (mode !== 'abort') p.resolve('allowed-once');
+    assert.deepEqual(await recovery, sipError('isolated'));
+    late.resolve({ ok: true });
+    await job;
+  }
+});
+
+test('缺少审批、拒绝、预取消及无响应均不放行', async () => {
+  const { ctx, guard, exec } = sipCase(undefined, { approvalTimeoutMs: 10 });
+  const run = guard('sip_encrypt', () => ({ ok: false }));
+  await run({}, exec);
+  const blocked = async e => assert.deepEqual(await run({}, e), sipError('isolated'));
+  delete ctx.approval;
+  await blocked(exec);
+  let n = 0;
+  ctx.approval = { request: async () => { n++; return 'denied'; } };
+  await blocked({ ...exec, signal: AbortSignal.abort() });
+  assert.equal(n, 0);
+  await blocked(exec);
+  assert.equal(n, 1);
+  ctx.approval.request = () => new Promise(() => {});
+  await blocked(exec);
 });
 const handshake = options => registered.get('sip_handshake').execute({
   psk: randomBytes(32).toString('hex'), ...options,
@@ -95,9 +212,12 @@ test('EN-PQ exposes public metadata and renders exactly six public fields', asyn
   });
 });
 for (const suite of [undefined, 'EN-PQ', 'ZH']) {
-  test((suite ?? 'default EN') + ' retains its default and supports summary-only mode', async () => {
+  test((suite ?? 'default EN') + ' defaults to summary and supports explicit export', async () => {
     const options = suite === undefined ? {} : {suite};
-    const legacy = await handshake(options);
+    const initial = await handshake(options);
+    assert.ok(initial.ok && initial.keys_match && initial.suite === (suite ?? 'EN'));
+    onlySummary(initial);
+    const legacy = await handshake({...options,export_keys:true});
     assert.ok(legacy.ok && legacy.keys_match && legacy.suite === (suite ?? 'EN'));
     assert.ok(typeof legacy.encryption_key_hex === 'string' && legacy.hello_wire_hex && legacy.auth_wire_hex);
     const summary = await handshake({...options,export_keys:false});

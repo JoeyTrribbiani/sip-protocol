@@ -31,10 +31,17 @@ try {
     await assert.rejects(tool.execute({}), { name: 'ToolArgsError' });
   }
   // 仅检查公开摘要，避免断言失败时回显完整响应。
-  const result = await tools.get('sip_handshake').execute({
-    psk: randomBytes(32).toString('hex'), export_keys: false,
-  });
-  assert.ok(result.ok === true && result.keys_match === true);
+  const registry = ctx.get('agents');
+  const owner = await registry.create({ meta: { cwd: process.cwd() } });
+  try {
+    assert.ok(registry.get(owner.agent.id) === owner.agent);
+    const result = await tools.get('sip_handshake').execute({
+      psk: randomBytes(32).toString('hex'), export_keys: false,
+    }, { agent: owner.agent, signal: AbortSignal.timeout(120000), callId: 'sip-test' });
+    assert.ok(result.ok === true && result.keys_match === true);
+  } finally {
+    await owner.dispose();
+  }
 } finally {
   await shutdown.shutdown(0);
 }
