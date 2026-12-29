@@ -56,8 +56,8 @@ function assertPackagingWhitelist(metadata) {
   );
 }
 
-test('npm package version is 0.4.2', () => {
-  assert.equal(manifest.version, '0.4.2');
+test('npm package version is 0.4.3', () => {
+  assert.equal(manifest.version, '0.4.3');
 });
 
 test('manifest declares exact DSH 0.4.0-rc.1 host compatibility', () => {
