@@ -3,7 +3,7 @@
 实现消息加密和解密（EN → ChaCha20-Poly1305；ZH → SM4-GCM）
 
 suite 语义（SPEC v1.1 §6.1）：加密侧经参数指定；解密侧自描述——
-ZH 消息字典携带 suite 字段，缺省视为 EN（向后兼容，旧消息无此字段）。
+非默认套件消息字典携带 suite 字段，缺省视为 EN（向后兼容，旧消息无此字段）。
 replay_tag 的 HMAC 摘要随套件分派（SHA256 / SM3）。
 """
 
@@ -40,7 +40,7 @@ def encrypt_message(
         recipient_id: 接收方ID
         message_counter: 消息计数器
         replay_key: 防重放密钥（可选，用于生成replay_tag）
-        suite: 密码套件（ZH 时消息字典携带 suite 字段；EN wire 不变）
+        suite: 密码套件（非默认套件的消息字典携带 suite 字段；EN wire 不变）
 
     Returns:
         dict: 加密后的消息

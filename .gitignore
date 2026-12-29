@@ -16,6 +16,7 @@ eggs/
 .eggs/
 lib/*
 !lib/index.mjs
+!lib/confirm-1024.mjs
 lib64/
 parts/
 sdist/

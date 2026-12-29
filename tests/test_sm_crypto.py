@@ -31,6 +31,7 @@ from sip_protocol.crypto.suite import (
     AEAD_KEY_LENGTH,
     SUITE_EN,
     SUITE_EN_PQ,
+    SUITE_EN_PQ_1024,
     SUITE_ZH,
     digestmod,
     validate_suite,
@@ -220,8 +221,13 @@ class TestSuiteDispatch:
             b"a" * 32, b"b" * 32, b"c" * 32, b"k" * 32, b"n" * 16, b"m" * 16, SUITE_ZH
         )
         assert tuple(len(k) for k in keys_zh) == (16, 32, 32)
-        # v1.2 起 EN-PQ 加入表（同 EN 布局 32B）；ZH 布局不变
-        assert AEAD_KEY_LENGTH == {SUITE_EN: 32, SUITE_ZH: 16, SUITE_EN_PQ: 32}
+        # 两种混合套件（同 EN 布局 32B）；ZH 布局不变
+        assert AEAD_KEY_LENGTH == {
+            SUITE_EN: 32,
+            SUITE_ZH: 16,
+            SUITE_EN_PQ: 32,
+            SUITE_EN_PQ_1024: 32,
+        }
 
     def test_suites_produce_distinct_keys(self):
         """同输入不同套件 → 密钥必不相同（SM3 ≠ SHA256）"""

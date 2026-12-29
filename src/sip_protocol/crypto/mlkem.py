@@ -1,63 +1,78 @@
-"""ML-KEM-768 封装原语层（FIPS 203，EN-PQ 套件的 PQ 分量）
+"""混合套件的 ML-KEM 适配层（SPEC §4.8）。
 
-cryptography>=43 起 OpenSSL 3.5+ 内建 ML-KEM（FIPS 203 参数集），本模块做薄封装：
-- generate_kem_keypair(): 生成 ML-KEM-768 密钥对
-- 公钥 public_bytes_raw() / from_public_bytes_raw(): 1184B Raw 线格式
-- encapsulate() -> (ciphertext 1088B, shared_secret 32B)
-- decapsulate(ct) -> shared_secret 32B
-
-注意：cryptography 50 的 PublicKey.encapsulate() 返回 (shared_secret, ciphertext) 顺序
-（共享秘密在前），本模块在封装辅助中统一为 (ciphertext, shared_secret) 语义命名，
-调用方不感知底层顺序。
-
-性能实测（Apple Silicon, OpenSSL 4.0.2 后端）：encap ≈ 85μs，decap ≈ 122μs。
+原语由 cryptography 提供。无参数的旧调用始终使用 ML-KEM-768。
+封装结果维持 SIP 的 (ciphertext, shared_secret) 顺序。
 """
+
+from typing import NamedTuple
 
 from cryptography.hazmat.primitives.asymmetric.mlkem import (
     MLKEM768PrivateKey,
     MLKEM768PublicKey,
+    MLKEM1024PrivateKey,
+    MLKEM1024PublicKey,
 )
 
-# FIPS 203 ML-KEM-768 参数集尺寸（NIST 安全等级 3）
+from .suite import SUITE_EN_PQ, SUITE_EN_PQ_1024
+
+# 兼容既有 EN-PQ 调用方的常量。
 KEM_PUBLIC_KEY_LENGTH = 1184
 KEM_CIPHERTEXT_LENGTH = 1088
 KEM_SHARED_SECRET_LENGTH = 32
 
+PrivateKey = MLKEM768PrivateKey | MLKEM1024PrivateKey
+PublicKey = MLKEM768PublicKey | MLKEM1024PublicKey
 
-def generate_kem_keypair():
-    """生成 ML-KEM-768 密钥对
 
-    Returns:
-        Tuple[MLKEM768PrivateKey, MLKEM768PublicKey]: (私钥, 公钥)
-    """
-    private_key = MLKEM768PrivateKey.generate()
+class KemParameters(NamedTuple):
+    """参数集的库类型及 Raw 字段长度。"""
+
+    private_key: type[PrivateKey]
+    public_key: type[PublicKey]
+    public_length: int
+    ciphertext_length: int
+
+
+_PARAMETERS = {
+    SUITE_EN_PQ: KemParameters(
+        MLKEM768PrivateKey, MLKEM768PublicKey, KEM_PUBLIC_KEY_LENGTH, KEM_CIPHERTEXT_LENGTH
+    ),
+    SUITE_EN_PQ_1024: KemParameters(MLKEM1024PrivateKey, MLKEM1024PublicKey, 1568, 1568),
+}
+
+
+def kem_parameters(suite: str) -> KemParameters:
+    """按显式套件选择参数，禁止根据输入字节数推测参数集。"""
+    if suite not in _PARAMETERS:
+        raise ValueError("该套件不支持 ML-KEM")
+    return _PARAMETERS[suite]
+
+
+def generate_kem_keypair(suite: str = SUITE_EN_PQ) -> tuple[PrivateKey, PublicKey]:
+    """生成所选参数集的一对独立密钥。"""
+    private_key = kem_parameters(suite).private_key.generate()
     return private_key, private_key.public_key()
 
 
-def encapsulate(public_key: MLKEM768PublicKey):
-    """封装：对端公钥 → (ciphertext 1088B, shared_secret 32B)
-
-    底层 PublicKey.encapsulate() 返回 (shared_secret, ciphertext)，
-    此处翻转顺序统一语义。
-    """
+def encapsulate(public_key: PublicKey) -> tuple[bytes, bytes]:
+    """将底层库返回的共享秘密与密文调整为既有接口的顺序。"""
     ss, ct = public_key.encapsulate()
     return ct, ss
 
 
-def decapsulate(private_key: MLKEM768PrivateKey, ciphertext: bytes) -> bytes:
-    """解封装：密文 → 共享秘密 32B（密文非法抛 ValueError）"""
+def decapsulate(private_key: PrivateKey, ciphertext: bytes) -> bytes:
+    """由所选参数集对应的私钥执行解封装。"""
     return private_key.decapsulate(ciphertext)
 
 
-def parse_kem_public_key(raw: bytes) -> MLKEM768PublicKey:
-    """从 Raw 字节解析 ML-KEM-768 公钥（1184B，长度不符抛 ValueError）"""
-    if len(raw) != KEM_PUBLIC_KEY_LENGTH:
-        raise ValueError(
-            f"ML-KEM-768 公钥长度不符: {len(raw)} 字节（期望 {KEM_PUBLIC_KEY_LENGTH}）"
-        )
-    return MLKEM768PublicKey.from_public_bytes(raw)
+def parse_kem_public_key(raw: bytes, suite: str = SUITE_EN_PQ) -> PublicKey:
+    """按已协商的参数集检查公钥长度并交给底层库解析。"""
+    params = kem_parameters(suite)
+    if len(raw) != params.public_length:
+        raise ValueError(f"{suite} ML-KEM 公钥长度不符，期望 {params.public_length} 字节")
+    return params.public_key.from_public_bytes(raw)
 
 
-def serialize_kem_public_key(public_key: MLKEM768PublicKey) -> bytes:
-    """ML-KEM-768 公钥序列化为 Raw 1184 字节"""
+def serialize_kem_public_key(public_key: PublicKey) -> bytes:
+    """返回 ML-KEM 公钥的 Raw 格式。"""
     return public_key.public_bytes_raw()

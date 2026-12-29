@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-29
+
+### 新增
+
+- Python 和 MCP 启动参数支持显式选择 `EN-PQ-1024`。双方使用 X25519 与 cryptography
+  提供的 ML-KEM-1024，沿用现有混合握手与会话密钥布局。每步公钥、密文各 1568 字节。
+- `dsh-sip-protocol` 0.4.0 的一次性 `sip_handshake` 在新套件下默认只返回核对摘要。
+  仅显式设置 `export_keys: true` 才导出密钥和报文。旧套件保留默认导出行为，
+  可设置 `export_keys: false` 只取摘要。
+
+### 兼容与依赖
+
+- [SPEC v1.3](./docs/SPEC.md) 维持 SIP-1.0、SIP-TRANSPORT-1.0 和 SIPFT1.0。
+  默认仍为 EN，EN、ZH、EN-PQ 的线格式和 MCP 四工具响应结构不变。通道收到与协商结果不符的套件标识时拒绝处理。
+- Python 3.11+、`cryptography>=50.0.1`、`argon2-cffi>=23.0.0`。
+  npm 包附带五个一次性工具所需的 Python 源码子集，完整 MCP 服务须另装 Python 包。
+- 新增 14 项互操作和接口测试，更新 SPEC §14。Python 本地完整回归通过 579 项。
+
 ## [2.7.0] - 2026-12-09
 
 ### 新增

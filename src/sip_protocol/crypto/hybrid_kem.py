@@ -1,4 +1,4 @@
-"""混合 KEM 组合器（EN-PQ 套件，spec §4.2/§5.1）
+"""混合 KEM 组合器（EN-PQ 与 EN-PQ-1024，SPEC §4.8）
 
 dual-PRF 组合器（Bindel, Brendel, Fischlin, Goncalves, Stebila — PQCrypto 2019）：
 首个标准模型（无随机预言机）IND-CCA 安全的混合 KEM 组合器形态。
@@ -54,7 +54,7 @@ def dual_prf_combine(ss_classical: bytes, ss_pq: bytes, label: bytes) -> bytes:
 
     Args:
         ss_classical: 经典 KEM 共享秘密（X25519 输出，32B）
-        ss_pq: 后量子 KEM 共享秘密（ML-KEM-768 输出，32B）
+        ss_pq: 后量子 KEM 共享秘密（ML-KEM 输出，32B）
         label: 域分离标签（调用方保证不同用途不同标签）
 
     Returns:
@@ -70,7 +70,7 @@ def hybrid_shared_secret(ss_classical: bytes, ss_pq: bytes, step: int) -> bytes:
 
     Args:
         ss_classical: 该步 X25519 共享秘密
-        ss_pq: 该步 ML-KEM-768 共享秘密
+        ss_pq: 该步 ML-KEM 共享秘密
         step: 三重 DH 步序（1、2、3）
 
     Returns:

@@ -28,6 +28,7 @@ from ..protocol.handshake import (
     initiate_handshake,
     respond_handshake,
     complete_handshake,
+    negotiate_suite,
 )
 from ..protocol.message import (
     encrypt_message,
@@ -410,7 +411,8 @@ class EncryptedChannel:
         encrypted_payload = msg.payload
         message_counter = encrypted_payload.get("message_counter", 0)
 
-        # 验证replay_tag（套件随消息自描述：ZH 消息携带 suite 字段，缺省 EN）
+        # 已建立的通道使用握手约定的套件，缺省字段仍解释为 EN。
+        negotiate_suite(encrypted_payload.get("suite", SUITE_EN), self.suite)
         sender_id = encrypted_payload.get("sender_id", msg.sender_id)
         replay_tag = encrypted_payload.get("replay_tag")
         if replay_tag and self._session_keys:
@@ -419,7 +421,7 @@ class EncryptedChannel:
                 sender_id,
                 message_counter,
                 replay_tag,
-                suite=validate_suite(encrypted_payload.get("suite", SUITE_EN)),
+                suite=self.suite,
             ):
                 raise ValueError("重放攻击检测：replay_tag验证失败")
 
