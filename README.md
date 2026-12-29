@@ -143,8 +143,13 @@ sm2cvt 的密文/私钥 hex 容忍 `0x` 前缀与空白，`--file`/stdin 输入�
 ## dsh 接入
 
 `dsh-sip-protocol` 0.4.1 的 `sip_handshake` 在一次本地调用中模拟双方，执行实际握手并核对派生结果。
+当前源码已将 `EN-PQ` 的握手摘要扩展为与 `EN-PQ-1024` 相同的字段结构，此变更不代表已发布的 npm 版本。
+成功摘要包含 `ok`、`suite`、`algorithm` 和 `keys_match`。两个混合套件的摘要及显式导出还包含 `steps`、`public_key_bytes` 和 `ciphertext_bytes`。
+- `EN-PQ`（ML-KEM-768）共 3 步，每步公钥 1184 字节、密文 1088 字节。
+- `EN-PQ-1024`（ML-KEM-1024）共 3 步，每步公钥 1568 字节、密文 1568 字节。
+
 `EN-PQ-1024` 默认只返回确认摘要，只有显式传入布尔值 `export_keys: true` 才导出密钥和握手报文。
-旧套件保留原有导出行为，建议显式设置 `export_keys: false`。摘要模式不会隐藏宿主记录的输入。
+`EN`、`ZH`、`EN-PQ` 默认导出密钥和握手报文，建议显式设置 `export_keys: false`。摘要模式不会隐藏宿主记录的输入。
 工具清单、依赖、配置与返回字段见 [dsh 接入说明](./docs/dsh-integration.md)。
 
 ## 安全注意事项

@@ -73,6 +73,27 @@ test('new suite returns summary, opt-in keys work for a round trip', async () =>
   assert.ok(result.ok && result.plaintext === plaintext);
 });
 
+test('EN-PQ exposes public metadata and renders exactly six public fields', async () => {
+  const result = await handshake({suite: 'EN-PQ', export_keys: false});
+  onlySummary(result);
+  assert.ok(result.ok);
+  assert.equal(result.suite, 'EN-PQ');
+  assert.equal(result.keys_match, true);
+  assert.equal(result.steps, 3);
+  assert.equal(result.public_key_bytes, 1184);
+  assert.equal(result.ciphertext_bytes, 1088);
+
+  const blocks = registered.get('sip_handshake').output.render({}, result);
+  assert.equal(blocks[0].type, 'text');
+  assert.deepEqual(JSON.parse(blocks[0].text), {
+    ok: true,
+    suite: 'EN-PQ',
+    keys_match: true,
+    steps: 3,
+    public_key_bytes: 1184,
+    ciphertext_bytes: 1088,
+  });
+});
 for (const suite of [undefined, 'EN-PQ', 'ZH']) {
   test((suite ?? 'default EN') + ' retains its default and supports summary-only mode', async () => {
     const options = suite === undefined ? {} : {suite};
