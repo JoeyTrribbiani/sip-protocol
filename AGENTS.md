@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> SIP 加密库项目结构与模块职责速览（Python 2.8.0 / npm 0.4.0 / SPEC v1.3）
+> SIP 加密库项目结构与模块职责速览（Python 2.8.0 / npm 0.4.1 / SPEC v1.3）
 
 ## 目录结构
 
@@ -136,7 +136,7 @@ transport/ ──→ protocol/ ──→ crypto/
 
 ## dsh 工具与完整 MCP 的边界
 
-- `dsh-sip-protocol` 0.4.0 依赖 Node.js 20+ 与上述 Python 环境。npm 包只携带一次性工具所需的 Python 源码子集。修改打包清单后，用本地安装包验证工具加载与握手，避免从源码仓库误导入模块。
+- `dsh-sip-protocol` 0.4.1 依赖 Node.js `^24.22.3 || >=26.13.1` 与上述 Python 环境。DSH 与 `@deepseek-ai/dsh-tools` 均为 `0.4.0-rc.1`。npm 包只携带一次性工具所需的 Python 源码子集。修改打包清单后，用本地安装包验证工具加载与握手，避免从源码仓库误导入模块。模拟上下文的注册测试与真实 DSH 冷启动集成测试需分别验证。
 - `lib/index.mjs` 每次启动独立 Python 子进程，`SIP_PYTHON` 可选解释器。五工具为 `sip_handshake`、`sip_encrypt`、`sip_decrypt`、`encrypted_file_pack`、`encrypted_file_unpack`。
 - 新套件的 dsh 握手默认只返回摘要，显式 `export_keys: true` 才导出。旧套件默认行为保留，可用 `export_keys: false` 关闭导出。不得将密钥或握手报文写入日志、测试输出和交付报告。
 - 长会话另装完整 Python 包。MCP 四工具响应冻结，不加入 dsh 导出选项。单独验证两种入口。参考 `docs/dsh-integration.md` 与 `tests/test_enpq_1024.py`。
@@ -144,9 +144,9 @@ transport/ ──→ protocol/ ──→ crypto/
 ## CI 与发版
 
 - CI（`.github/workflows/ci.yml`）：python-test（L1-L4 + wheel 清单核验）+
-  security-audit（L5 pip-audit）+ release（仅 tag 触发：全绿后自动发）。
+  dsh-test（真实 DSH 加载已安装的打包件并核验五项工具注册）+ security-audit（L5 pip-audit）+ release（仅 tag 触发：全绿后自动发）。
 - 发版标准（tag `vX.Y.Z`）：
-  1. python-test + security-audit 全绿（CI 佐证）
+  1. python-test + dsh-test + security-audit 全绿（CI 佐证）
   2. `CHANGELOG.md` 已写该版本定版节（`## [X.Y.Z] - 日期`）
   3. SPEC-first 完整性：协议行为变更已同步 SPEC（含 §14 交叉索引）与
      互操作向量（EN + ZH 两份），发布说明引用 SPEC 版本号
@@ -155,7 +155,7 @@ transport/ ──→ protocol/ ──→ crypto/
      如 v2.3.0，notes 取 CHANGELOG 对应 tag 定版节）；若自动发布失败，
      手工补发路径：`gh release create vX.Y.Z --title vX.Y.Z --notes-file
      <定版节内容文件>`（--title 与自动行为一致）
-- 触发链条：push tag `v*` → CI（python-test + security-audit + release
+- 触发链条：push tag `v*` → CI（python-test + dsh-test + security-audit + release
   job）→ 全绿即 GitHub Release 就位。release job 防呆：tag 格式不符
   即红；CHANGELOG 无对应定版节/空节即红（不发空 notes）；同名 Release
   已存在则跳过（手工补发后重跑不冲突）。分支 push/PR 触发条件与原先
