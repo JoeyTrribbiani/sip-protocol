@@ -104,7 +104,8 @@ out = unpack_file(result.artifact_path, master_key)   # 校验全链后才落盘
 ### MCP Server（四工具）
 
 完整 Python 包提供 stdio JSON-RPC 服务。用 `python -m sip_protocol --help` 查看参数。
-CLI 需要 `--psk`，可选 `--agent-id` 与 `--suite EN-PQ-1024`。参数可能出现在进程列表中。
+用 `python -m sip_protocol --version` 查看本机 Python 包版本，无需提供 PSK，也不会启动服务。
+启动服务仍需显式提供 `--psk`，可选 `--agent-id` 与 `--suite EN-PQ-1024`。参数可能出现在进程列表中。
 不要把真实密钥写进配置、命令历史或示例。需要避免命令行传递时，可用宿主在进程内调用
 `sip_protocol.transport.sip_mcp_server.run_stdio_server`，从安全存储传入字节形式的 PSK。
 

@@ -20,6 +20,7 @@ import json
 import sys
 from typing import Any, Dict, Optional
 
+from .. import __version__
 from ..protocol.rekey import RekeyManager
 from .encrypted_channel import EncryptedChannel, ChannelConfig
 from ..crypto.suite import SUPPORTED_SUITES, SUITE_EN, validate_suite
@@ -700,6 +701,7 @@ def run_stdio_server(psk: bytes, agent_id: str = "mcp-agent", suite: str = SUITE
 def main() -> None:
     """CLI入口"""
     parser = argparse.ArgumentParser(description="SIP MCP Server")
+    parser.add_argument("--version", action="version", version=f"sip_protocol {__version__}")
     parser.add_argument(
         "--psk",
         required=True,
