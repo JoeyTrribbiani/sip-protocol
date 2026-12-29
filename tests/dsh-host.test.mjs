@@ -47,13 +47,17 @@ function assertPackagingWhitelist(metadata) {
     'files must include the plugin entry without ./',
   );
   assert.ok(
+    metadata.files.includes('lib/confirm-1024.mjs'),
+    'files must include the EN-PQ-1024 confirmation module without ./',
+  );
+  assert.ok(
     metadata.files.includes('cordis.patch.yml'),
     'files must include the bundle patch without ./',
   );
 }
 
-test('npm package version is 0.4.1', () => {
-  assert.equal(manifest.version, '0.4.1');
+test('npm package version is 0.4.2', () => {
+  assert.equal(manifest.version, '0.4.2');
 });
 
 test('manifest declares exact DSH 0.4.0-rc.1 host compatibility', () => {
@@ -139,6 +143,11 @@ test('whitelist checks reject removal of the plugin entry', () => {
   );
 });
 
+test('whitelist checks reject removal of the EN-PQ-1024 confirmation module', () => {
+  const variant = structuredClone(manifest);
+  variant.files = variant.files.filter(file => file !== 'lib/confirm-1024.mjs');
+  assert.throws(() => assertPackagingWhitelist(variant));
+});
 test('whitelist checks reject removal of the bundle patch', () => {
   const variant = structuredClone(manifest);
   variant.files = variant.files.filter(file => file !== 'cordis.patch.yml');
