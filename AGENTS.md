@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> SIP 加密库项目结构与模块职责速览（Python 2.8.0 / npm 0.4.1 / SPEC v1.3）
+> SIP 加密库项目结构与模块职责速览（Python 2.8.0 / npm 0.4.2 / SPEC v1.3）
 
 ## 目录结构
 
@@ -136,7 +136,7 @@ transport/ ──→ protocol/ ──→ crypto/
 
 ## dsh 工具与完整 MCP 的边界
 
-- `dsh-sip-protocol` 0.4.1 依赖 Node.js `^24.22.3 || >=26.13.1` 与上述 Python 环境。DSH 与 `@deepseek-ai/dsh-tools` 均为 `0.4.0-rc.1`。npm 包只携带一次性工具所需的 Python 源码子集。修改打包清单后，用本地安装包验证工具加载与握手，避免从源码仓库误导入模块。模拟上下文的注册测试与真实 DSH 冷启动集成测试需分别验证。
+- `dsh-sip-protocol` 0.4.2 依赖 Node.js `^24.22.3 || >=26.13.1` 与上述 Python 环境。DSH 与 `@deepseek-ai/dsh-tools` 均为 `0.4.0-rc.1`。npm 包只携带一次性工具所需的 Python 源码子集。修改打包清单后，用本地安装包验证工具加载与握手，避免从源码仓库误导入模块。模拟上下文的注册测试与真实 DSH 冷启动集成测试需分别验证。
 - `lib/index.mjs` 每次启动独立 Python 子进程，`SIP_PYTHON` 可选解释器。五工具为 `sip_handshake`、`sip_encrypt`、`sip_decrypt`、`encrypted_file_pack`、`encrypted_file_unpack`。
 - 新套件的 dsh 握手默认只返回摘要，显式 `export_keys: true` 才导出。旧套件默认行为保留，可用 `export_keys: false` 关闭导出。不得将密钥或握手报文写入日志、测试输出和交付报告。
 - 长会话另装完整 Python 包。MCP 四工具响应冻结，不加入 dsh 导出选项。单独验证两种入口。参考 `docs/dsh-integration.md` 与 `tests/test_enpq_1024.py`。
