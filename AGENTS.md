@@ -79,7 +79,7 @@ sip-protocol/                     # 根级单包布局（2026-09-11 扁平化，
 |------|------|
 | `encrypted_channel.py` | 加密通道（生命周期管理 + Rekey 闭环 + 接收端触发） |
 | `message.py` | Agent 消息格式（TEXT/ENCRYPTED/CONTROL） |
-| `sip_mcp_server.py` | MCP Server（stdio JSON-RPC，四工具，OpenClaw 在用） |
+| `sip_mcp_server.py` | MCP Server（stdio JSON-RPC，四个工具） |
 - **依赖：** protocol/, crypto/, managers/
 - **被依赖：** 上层应用
 
@@ -130,8 +130,8 @@ transport/ ──→ protocol/ ──→ crypto/
 - **SIP = Secure Inter-agent Protocol** — 与 RFC 3261 (VoIP SIP) 无关；历史展开 "Secure Intelligence Protocol" 停用
 - **版本字段强制** — SIP-1.0 / SIP-TRANSPORT-1.0 / SIPFT1.0 三层版本不匹配一律拒绝（SPEC §11.2）；
   套件演进不改线协议版本（suite 是 §11.3 可选字段先例）
-- **MCP 入口** — `python3.11 -m sip_protocol --help` 查看参数（openclaw.json 通路，改造不可破坏；
-  可选 `--suite ZH`、`--suite EN-PQ` 或 `--suite EN-PQ-1024`，缺省 EN）
+- **MCP 入口** — `python3.11 -m sip_protocol --help` 可查看参数。启动服务时须通过 `--psk` 传入从安全来源获取的预共享密钥。
+  `--suite` 默认为 `EN`，也可显式选择 `ZH`、`EN-PQ` 或 `EN-PQ-1024`。
 - **v2.0 已移除** — schema/discovery/group/decision/fragment/offline_queue/persistence/resume/version/各平台适配器/javascript（git 历史 ≤ v1.4.0 可回溯）；file_transfer 已于 v2.1 以 `filetransfer/` 按新架构重建
 
 ## dsh 工具与完整 MCP 的边界
