@@ -1,10 +1,79 @@
-# 0.2.1 → 0.2.3 各版本接入姿势（实测 2026-12-09，dsh @ 0.2.3-alpha.4）
+# 在 dsh 中使用 SIP
 
-> 实测证据：dsh-mcp-client → SIP stdio server 的 JSON-RPC 序列
-> `server/discover → initialize → notifications/initialized → tools/list` 全部完成，
-> disposal 后 SIP python 子进程零残留。
+`dsh-sip-protocol` 0.4.0 提供五个一次性工具。需要两端分别保持会话时，请另装完整的
+Python `sip-protocol` 2.8.0，使用 stdio MCP 服务。两种入口的同名工具有不同的参数与生命周期。
 
-## 版本能力矩阵（git tag 考古 + 源码验证）
+## 安装一次性工具
+
+1. 使用 Node.js 20 或更新版本，在已有 dsh 宿主中满足 `package.json` 所列对等依赖。
+2. 在独立的 Python 3.11+ 环境中安装两个运行时依赖。插件默认启动 `python3.11`。
+   如使用其他解释器，在启动 dsh 前设置 `SIP_PYTHON` 指向该解释器。
+3. 在插件源码根目录生成本地安装包。将安装包加入使用该插件的 dsh 宿主，并通过随包的
+   `cordis.patch.yml` 启用 `dsh-sip-protocol`。重启该配置下的宿主并核对工具列表。
+
+```bash
+python3.11 -m pip install 'cryptography>=50.0.1' 'argon2-cffi>=23.0.0'
+python3.11 -I -B -c 'import argon2; from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM1024PrivateKey'
+npm pack
+```
+
+`npm pack` 生成 `dsh-sip-protocol-0.4.0.tgz`。在宿主项目中可用
+`npm install ./dsh-sip-protocol-0.4.0.tgz` 安装已放在当前目录的包。
+仅安装 npm 依赖不会修改现有 dsh 配置。插件按次以 `-I -B` 启动 Python，读取包内
+`src/sip_protocol` 的原语、协议和文件模块。无需额外安装 Python SIP 包即可使用这五个工具。
+包内不包含 Python 解释器、第三方 Python 依赖或完整 MCP 服务。
+
+| 工具 | 行为 |
+|---|---|
+| `sip_handshake` | 在同一子进程中执行双方握手并核对三把派生密钥 |
+| `sip_encrypt` / `sip_decrypt` | 使用调用方提供的密钥对 UTF-8 文本做一次性加解密 |
+| `encrypted_file_pack` / `encrypted_file_unpack` | 创建或校验并解包 SIPFT1.0 文件工件 |
+
+各次调用不共享握手状态。文本与文件工具不会自动继承 `sip_handshake` 的派生结果或套件选择。
+
+## 核对握手
+
+`psk` 是必填字符串，由受信任的宿主在运行时提供。以下表格列出可选参数。
+
+| 参数 | 取值和行为 |
+|---|---|
+| `suite` | 省略时为 `EN`，也可显式选择 `ZH`、`EN-PQ` 或 `EN-PQ-1024`。未知标识会被拒绝 |
+| `export_keys` | 只接受布尔值。`EN-PQ-1024` 默认 `false`。三个旧套件默认 `true`，只需摘要时务必显式传 `false` |
+
+选择 `EN-PQ-1024` 且不导出时，成功响应仅含下列字段。长度表示单步原始字节数。
+
+```json
+{
+  "ok": true,
+  "suite": "EN-PQ-1024",
+  "algorithm": "EN-PQ-1024 hybrid X25519+ML-KEM-1024 (FIPS 203)",
+  "keys_match": true,
+  "steps": 3,
+  "public_key_bytes": 1568,
+  "ciphertext_bytes": 1568
+}
+```
+
+三个旧套件的摘要仅包含 `ok`、`suite`、`algorithm` 和 `keys_match`。
+开启导出后响应还会包含三把会话密钥、Hello 与 Auth 报文及其长度。禁止记录或转发这些字段。
+摘要模式只控制返回值。若宿主会把参数写入日志或转发给模型，请勿使用真实密钥。
+遇到 `ok: false` 时先核对解释器、依赖版本和套件名，不自动改用其他套件。
+
+## 长会话 MCP
+
+在完整 Python 源码仓库中用 `python -m pip install .` 安装 Python 包，用
+`python -m sip_protocol --help` 查看入口。每个端点保留一个 stdio 进程。双方使用相同的
+预共享密钥和套件。显式参数 `--suite EN-PQ-1024` 选择新套件，省略时选择 EN。
+服务提供 `sip_handshake`、`sip_encrypt`、`sip_decrypt` 与 `sip_rekey`。
+`export_keys` 只属于一次性 dsh 插件。MCP 四工具的响应结构保持原样。
+
+命令行参数 `--psk` 可能出现在进程列表中。不要把密钥写进配置或命令历史。需要避免命令行传递时，
+可在宿主控制的 Python 入口中从秘密存储获取 PSK，再调用
+`sip_protocol.transport.sip_mcp_server.run_stdio_server`。保持标准输出专用于 JSON-RPC。
+
+### 旧版 dsh 的 MCP 接入参考
+
+以下为旧版配置结构索引，版本号属于 dsh 宿主。请按所用宿主版本选择 stdio 接入点。
 
 | DSH 版本 | MCP 服务器接入方式 | 关键字段 | SIP 适配 |
 |---|---|---|---|
@@ -12,53 +81,3 @@
 | 0.2.2-rc.2 起 | **mcp-manager 出现**：`servers` 字典（volatile Config） | 字典 entry：`transport/command/args/env/cwd/enabled/startupTimeoutMs/closeTimeoutMs/toolCallTimeoutMs/reconnect`（**无 oauth、无 toolLoading**） | ✅ |
 | 0.2.3-alpha.1 起 | + **on-demand 工具加载**（`toolLoading: eager\|on-demand`） | entry 加 `toolLoading` | ✅ 默认 eager |
 | 0.2.3-alpha.3 起 | + **server row 独立插件行**（`@deepseek-ai/dsh-mcp-manager/server`）+ **SDK profile 内建 mcp-manager** + initialize 等待 MCP 就绪 + env 模板 `${credential:…}` | row：`serverName` + entry 字段（**拒绝 `enabled`，用 row 的 `disabled`**） | ✅ 推荐 |
-
-## 三种姿势（0.2.3 验证过的写法）
-
-### A. server row（0.2.3a3+，推荐——单 server 增删改不动其他行）
-
-```yaml
-- insert:
-    - id: mcp-sip-enpq
-      name: '@deepseek-ai/dsh-mcp-manager/server'
-      config:
-        serverName: sip-enpq        # 工具命名空间 mcp__sip-enpq__*
-        transport: stdio
-        command: /path/to/venv/bin/python
-        args: ['-m', 'sip_protocol', '--psk', '<PSK>', '--agent-id', 'dsh-agent', '--suite', 'EN-PQ']
-        env: {}
-        cwd: ''
-```
-
-注意：row 上写 `enabled` 会被 schema 拒绝（`z.never()`）——开关用 row 级 `disabled`。
-
-### B. servers 字典（0.2.2-rc.2+，兼容到 0.2.3）
-
-```yaml
-- id: mcp-manager
-  config:
-    servers:
-      sip-enpq:
-        transport: stdio
-        command: /path/to/venv/bin/python
-        args: ['-m', 'sip_protocol', '--psk', '<PSK>', '--suite', 'EN-PQ']
-```
-
-### C. mcp-client 独立插件（0.2.1 全版本，最老姿势）
-
-```yaml
-- insert:
-    - id: sip-enpq
-      name: '@deepseek-ai/dsh-mcp-client'
-      config:
-        transport: stdio
-        serverName: sip-enpq
-        command: /path/to/venv/bin/python
-        args: ['-m', 'sip_protocol', '--psk', '<PSK>', '--suite', 'EN-PQ']
-```
-
-## 依赖前提
-
-- SIP ≥ 2.7.0（EN-PQ 套件 + CLI `--suite EN-PQ`）
-- Python `cryptography>=43`（ML-KEM-768，OpenSSL 3.5+）
-- 0.2.1 用户：PSK 走 argv（进程列表可见）；0.2.3a3+ 可用 env 模板 `${credential:…}` 注入 credentials

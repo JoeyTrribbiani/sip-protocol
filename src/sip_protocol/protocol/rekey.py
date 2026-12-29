@@ -375,7 +375,7 @@ class RekeyManager:
         # 使用HKDF派生新密钥
         salt = b"SIPRekey"
         info = b"SIP-rekey"
-        # 显式布局表（suite.py KEY_LAYOUT）——EN/EN-PQ 96B 3×32、ZH 80B 16+32+32
+        # 显式布局表（suite.py KEY_LAYOUT）——EN 与两种混合套件 96B 3×32、ZH 80B 16+32+32
         total_len, ek_len, ak_len, rk_len = key_lengths(self.suite)
         output_length = total_len
 
