@@ -1,6 +1,6 @@
 # 在 dsh 中使用 SIP
 
-`dsh-sip-protocol` 0.4.0 提供五个一次性工具。需要两端分别保持会话时，请另装完整的
+`dsh-sip-protocol` 0.4.1 提供五个一次性工具。需要两端分别保持会话时，请另装完整的
 Python `sip-protocol` 2.8.0，使用 stdio MCP 服务。两种入口的同名工具有不同的参数与生命周期。
 
 ## 安装一次性工具
@@ -17,8 +17,8 @@ python3.11 -I -B -c 'import argon2; from cryptography.hazmat.primitives.asymmetr
 npm pack
 ```
 
-`npm pack` 生成 `dsh-sip-protocol-0.4.0.tgz`。在宿主项目中可用
-`npm install ./dsh-sip-protocol-0.4.0.tgz` 安装已放在当前目录的包。
+`npm pack` 生成 `dsh-sip-protocol-0.4.1.tgz`。在宿主项目中可用
+`npm install ./dsh-sip-protocol-0.4.1.tgz` 安装已放在当前目录的包。
 仅安装 npm 依赖不会修改现有 dsh 配置。插件按次以 `-I -B` 启动 Python，读取包内
 `src/sip_protocol` 的原语、协议和文件模块。无需额外安装 Python SIP 包即可使用这五个工具。
 包内不包含 Python 解释器、第三方 Python 依赖或完整 MCP 服务。

@@ -3,7 +3,7 @@
 Secure Inter-agent Protocol 为两个 Agent 提供握手、加密消息和密钥轮换。宿主负责传输消息。
 本协议与 RFC 3261 的同名会话发起协议无关。
 
-当前源码对应 Python `sip-protocol` 2.8.0、dsh 插件 `dsh-sip-protocol` 0.4.0 和
+当前源码对应 Python `sip-protocol` 2.8.0、dsh 插件 `dsh-sip-protocol` 0.4.1 和
 [协议规范 v1.3](./docs/SPEC.md)。线协议版本仍为 `SIP-1.0`。
 
 ## 选择入口
@@ -142,7 +142,7 @@ sm2cvt 的密文/私钥 hex 容忍 `0x` 前缀与空白，`--file`/stdin 输入�
 
 ## dsh 接入
 
-`dsh-sip-protocol` 0.4.0 的 `sip_handshake` 在一次本地调用中模拟双方，执行实际握手并核对派生结果。
+`dsh-sip-protocol` 0.4.1 的 `sip_handshake` 在一次本地调用中模拟双方，执行实际握手并核对派生结果。
 `EN-PQ-1024` 默认只返回确认摘要，只有显式传入布尔值 `export_keys: true` 才导出密钥和握手报文。
 旧套件保留原有导出行为，建议显式设置 `export_keys: false`。摘要模式不会隐藏宿主记录的输入。
 工具清单、依赖、配置与返回字段见 [dsh 接入说明](./docs/dsh-integration.md)。
