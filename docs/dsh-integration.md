@@ -5,7 +5,7 @@ Python `sip-protocol` 2.8.0，使用 stdio MCP 服务。两种入口的同名工
 
 ## 安装一次性工具
 
-1. 使用 Node.js 20 或更新版本，在已有 dsh 宿主中满足 `package.json` 所列对等依赖。
+1. 使用 Node.js `^24.22.3 || >=26.13.1` 和 DSH 候选版 `0.4.0-rc.1`，安装同版本的 `@deepseek-ai/dsh-tools`，在插件源码根目录运行 `node --test tests/dsh-host.test.mjs`。
 2. 在独立的 Python 3.11+ 环境中安装两个运行时依赖。插件默认启动 `python3.11`。
    如使用其他解释器，在启动 dsh 前设置 `SIP_PYTHON` 指向该解释器。
 3. 在插件源码根目录生成本地安装包。将安装包加入使用该插件的 dsh 宿主，并通过随包的
