@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 python="${SIP_PYTHON:-$PWD/.venv/bin/python}"
 "$python" -I -B -c 'import importlib.util; assert importlib.util.find_spec("sip_protocol") is None, "use uv sync --frozen --no-dev --no-install-project"'
 
+node --test tests/dsh-package-audit.mjs
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 src="$PWD"

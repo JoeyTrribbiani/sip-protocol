@@ -5,6 +5,7 @@ Python `sip-protocol` 2.8.0，使用 stdio MCP 服务。两种入口的同名工
 
 ## 安装一次性工具
 
+从源码打包前，在插件源码根目录运行 `node --test tests/dsh-package-audit.mjs`，检查 `package.json` 中指定 npm 打包范围的 `files` 清单。该测试只检查条目格式、路径和重复项，允许通配符，不检查文件是否存在，也不能替代实际打包和双宿主验证。
 1. 使用 Node.js `^24.22.3 || >=26.13.1`，安装 DSH 和同版本的 `@deepseek-ai/dsh-tools`，两者的兼容范围均为 `>=0.4.0-alpha.3 <0.4.1-0`。安装依赖后，在插件源码根目录运行 `node --test tests/dsh-host.test.mjs` 进行快速自检。该自检不能替代真实宿主的冷启动验证。
    在插件源码根目录运行 `bash scripts/check-dsh-package.sh`，分别在独立环境中安装真实宿主 `0.4.0-alpha.3` 和 `0.4.0-rc.1` 及各自同版本的工具包，用同一份 npm 安装包验证冷启动、五工具挂载、握手和回归。其他版本仅用于模拟 SemVer 判断。
    市场索引可能滞后于 npm 发布，发布版本和依赖声明请查阅 npm 元数据。npm 安装时独立校验 `@deepseek-ai/dsh-tools` 的 peer 范围。DSH 加载时优先使用 `engines.dsh`，仅在该字段缺失时回退到同族 peer 声明。
