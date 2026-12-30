@@ -44,6 +44,7 @@ python -m sip_protocol --help
 开发环境可使用 `uv sync --frozen`。仅安装 npm 插件时，按 [dsh 接入说明](./docs/dsh-integration.md)
 准备解释器和两个 Python 依赖。插件已附带一次性工具需要的 Python 源码子集。
 
+从源码打包前，可运行 `node --test tests/dsh-package-audit.mjs`，检查 `package.json` 中指定 npm 打包范围的 `files` 清单。该测试允许通配符，只检查条目格式、路径和重复项，不验证文件是否存在或最终打包内容。
 ## 快速上手
 
 以下示例在同一进程内创建两个端点。测试密钥只在内存中生成。实际部署时，请从宿主的受控秘密存储分别提供相同的预共享密钥。
