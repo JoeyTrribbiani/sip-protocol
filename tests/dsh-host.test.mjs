@@ -87,11 +87,16 @@ test('installed DSH runtime and tools fit the declared peer', () => {
 
 test('synthetic versions exercise the DSH evaluator and npm peer range', () => {
   const versions = [
+    ['0.3.9', false],
     ['0.4.0-alpha.2', false],
     ['0.4.0-alpha.3', true],
     ['0.4.0-rc.1', true],
+    ['0.4.0-rc.2', true],
     ['0.4.0', true],
+    ['0.4.1-0', false],
     ['0.4.1-rc.1', false],
+    ['0.4.1', false],
+    ['0.5.0', false],
   ];
 
   for (const [version, compatible] of versions) {
