@@ -8,6 +8,7 @@ Python `sip-protocol` 2.8.0，使用 stdio MCP 服务。两种入口的同名工
 1. 使用 Node.js `^24.22.3 || >=26.13.1`，安装 DSH 和同版本的 `@deepseek-ai/dsh-tools`，两者的兼容范围均为 `>=0.4.0-alpha.3 <0.4.1-0`。安装依赖后，在插件源码根目录运行 `node --test tests/dsh-host.test.mjs` 进行快速自检。该自检不能替代真实宿主的冷启动验证。
    在插件源码根目录运行 `bash scripts/check-dsh-package.sh`，分别在独立环境中安装真实宿主 `0.4.0-alpha.3` 和 `0.4.0-rc.1` 及各自同版本的工具包，用同一份 npm 安装包验证冷启动、五工具挂载、握手和回归。其他版本仅用于模拟 SemVer 判断。
    市场索引可能滞后于 npm 发布，发布版本和依赖声明请查阅 npm 元数据。npm 安装时独立校验 `@deepseek-ai/dsh-tools` 的 peer 范围。DSH 加载时优先使用 `engines.dsh`，仅在该字段缺失时回退到同族 peer 声明。
+   预发布序号按数字比较，`alpha.10` 排在 `alpha.3` 之后，构建元数据 `+build.7` 不影响版本优先级。这些模拟输入不能替代真实宿主的冷启动验证。
 2. 在独立的 Python 3.11+ 环境中安装两个运行时依赖。插件默认启动 `python3.11`。
    如使用其他解释器，在启动 dsh 前设置 `SIP_PYTHON` 指向该解释器。
 3. 在插件源码根目录生成本地安装包。将安装包加入使用该插件的 dsh 宿主，并通过随包的
